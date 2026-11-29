@@ -1,0 +1,198 @@
+# Citroën Ami — Rétro-ingénierie CAN et UDS
+
+Session du 29 novembre 2026 — Ami 2021. Projet Ami2MQTT.
+Synthèse enrichie du compte rendu initial. Les mesures sont empiriques ; les hypothèses ne constituent pas une spécification constructeur.
+
+## 1. Environnement
+
+- Vgate iCar Pro 2S Bluetooth, compatible ELM327.
+- Mageia Linux, /dev/rfcomm0, 38400 bauds, PySerial 3.5.
+- Minicom : `sudo minicom -D /dev/rfcomm0 -b 38400 -8 -o -C ami-can.log`.
+- Désactiver les contrôles de flux matériel et logiciel.
+- CAN 11 bits, 500 kbit/s (ATSP6).
+- Diagnostic UDS à l'arrêt, contact mis, hors READY ; acquisition passive également réalisée en roulage.
+
+## 2. Diagnostic UDS
+
+| Requête CAN | Réponse CAN | DTC |
+|---|---|---:|
+| 752 | 652 | 6 |
+| 7E7 | 7EF | 9 |
+
+Les couples 7E0/7E8 à 7E6/7EE ne répondent pas à 1901FF. Identité fonctionnelle des calculateurs non confirmée.
+
+Configuration ELM :
+
+```text
+ATE0
+ATL1
+ATS1
+ATH1
+ATSP6
+ATSH752
+ATCRA652
+ATFCSH752
+ATFCSD300000
+ATFCSM1
+ATCFC1
+ATCAF1
+```
+
+Pour le second calculateur remplacer 752 par 7E7 et 652 par 7EF.
+
+| Requête | Résultat |
+|---|---|
+| 1901FF | Nombre de DTC, OK sur les deux |
+| 1902FF | Liste des DTC, OK sur les deux |
+| 1904xxxxxxFF | Snapshot sur 752 ; réponse sans snapshot pour P061A-97 sur 7E7 |
+| 22xxxx | Lecture DID |
+| 1903 | Non supporté sur 752 |
+| 1906xxxxxxFF | Non supporté sur 752 |
+
+7E7 peut renvoyer 7F 19 78 (Response Pending) avant la réponse positive.
+
+Identification 7E7 : F180 = 01 suivi de V04.07.02_RC01 ; F188 = SVA-PSA-O2CVC3. F18C accessible (identifiant non reproduit). F181, F187, F189, F191, F194, F197, D400, D40F, D411 et D420 : NRC 31.
+
+## 3. DID du calculateur 752
+
+Big endian. Décodages empiriques corroborés par CAN et tableau de bord.
+
+| DID | Paramètre | Décodage |
+|---|---|---|
+| D400 | Tension auxiliaire | UINT16 × 0,1 V |
+| D40F | SOC traction | UINT16 × 0,1 % |
+| D411 | Tension traction | UINT16 × 0,1 V |
+| D420 | Courant traction | (UINT16 − 32768) × 0,1 A |
+| DBA2 | Kilométrage | UINT32 × 0,1 km |
+
+D420 positif en décharge. Point physique exact de mesure de tension inconnu.
+
+| DID non décodé | Longueur | Dernière valeur brute |
+|---|---:|---|
+| D401 | 1 | 00 |
+| D402 | 1 | FC |
+| D403 | 1 | 01 |
+| D404 | 1 | 00 |
+| D405 | 1 | 02 |
+| D406 | 1 | 00 |
+| D407 | 1 | 00 |
+| D408 | 1 | 01 |
+| D409 | 1 | 04 |
+| D40A | 1 | 02 |
+| D40B | 2 | 0027 |
+| D40C | 2 | 0013 |
+| D40D | 2 | 01F3 |
+| D41C | 2 | 3FFF |
+| D41D | 2 | 3FFF |
+| D41E | 2 | 7FFF |
+
+D40B/C fortement corrélés dans les snapshots ; D40D constant à 499.
+Scan D400–D489 : 138 requêtes, 20 réponses positives, 118 NRC 31. D48A–D4FF non testés. Les DID accessibles étaient déjà présents dans les snapshots.
+
+Sur 752, 1904xxxxxxFF renvoie des snapshots de 84 octets, record 01, 21 DID (0x15), dont DBA2. Statut 0x28 : confirmé et échec depuis effacement ; 0x20 : échec depuis effacement. Aucun bit de défaut actuellement actif dans ces deux statuts.
+
+## 4. CAN cyclique
+
+### 0x580 — Télémétrie énergétique (validée)
+
+Période ~100 ms. Exemple : `580 F3 FF 51 13 0A 63 13 00`.
+
+| Octets (base 0) | Type | Décodage |
+|---|---|---|
+| 0–1 | INT16 LE | × 0,1 A, négatif en décharge |
+| 2–3 | UINT16 LE | × 0,01 V |
+| 4 | Inconnu | Température possible, non validée |
+| 5 | UINT8 | SOC en % |
+| 6–7 | Inconnu | À déterminer |
+
+Exemple : −1,3 A, 49,45 V, SOC 99 %. Signe inverse de D420. Le DBC externe comporte un offset de courant qui ne correspond pas au décodage signé empirique ; ne pas le reprendre tel quel.
+
+### 0x581 — Odomètre et vitesse
+
+Période ~1 s. DBC : octets 4–6 UINT24 LE × 0,1 km ; octet 7 UINT8 en km/h. Décodage utilisé dans le logger v2 ; cohérent avec DBA2. Le DBC encode les identifiants avec un marqueur extended alors que les captures utilisent des ID 11 bits.
+
+### 0x582 — Chargeur
+
+Octets 0–1 UINT16 LE, temps restant selon le DBC. Unité non documentée dans ce fichier ; 0xFFFF observé hors charge, interprétation à confirmer. Ne pas considérer les secondes du logger v3 comme validées.
+
+### 0x593 — Tension de cellule candidate
+
+Exemple : `593 9A 01 10 68 06 A0 20 00`.
+Octets 0–1 UINT16 LE × 0,01 V : 4,10 V. Valeurs statiques observées 4,09–4,10 V ; tension moyenne du pack 49,45/12 = 4,121 V.
+
+Le DBC disponible nomme pourtant ce signal BMS_12V_Batt_Voltage, facteur 1. Une piste documentaire ultérieure suggère une tension de cellule : [discussion GoingElectric](https://www.goingelectric.de/forum/viewtopic.php?lang=en&t=95018) (à revalider dans le texte original). Ni la nature du signal ni son caractère minimum ne sont démontrés. Ne pas publier ce signal sous un nom MQTT définitif de tension minimale. B5 varie également (90/A0/B0/C0). Pas de trames 593 dans l'essai routier filtré 58X.
+
+### 0x594 — Températures candidates
+
+Exemple : `594 0B 00 05 0C 00 08 02 00`.
+DBC : UINT16 LE aux octets 0–1 et 3–4, facteur 1. Valeurs 11 et 12, compatibles avec des °C ambiants ; signe, offset et emplacement des sondes à confirmer.
+
+### Inventaire des 28 identifiants
+
+| Période indicative | ID hex |
+|---|---|
+| 10 ms | 012, 024, 03C, 050, 05A, 05E, 060, 715 |
+| 20 ms | 5C0 |
+| 100 ms | 1B0, 580, 586, 589, 58A, 58B, 703, 710–714 |
+| 400 ms | 4E2 |
+| 1 s | 581, 582 |
+| Variable | 590–594 |
+
+Le fichier cumule des phases filtrées. 590 : 22 sous-types distingués par B6. Exemples anonymisés : 06 05 00 56 34 45 10 00 ; 00 00 00 17 03 21 90 00. Dates BCD et identification possibles, non validées. 591 : pourcentage chargeur candidat, non documenté dans le DBC. 592 : non décodé.
+
+### Écoute passive
+
+```text
+ATCAF0
+ATCFC0
+ATCSM1
+ATCRA580
+ATMA
+```
+
+Arrêter ATMA par un caractère. ATCRA59X fonctionne sur le Vgate ; ATCRA5XX prévu dans v3, à tester. Vérifier la prise en charge effective du mode silencieux. Pour retirer le filtrage : ATCRA, ATCF000, ATCM000. Ne pas confondre écoute sans requête applicative et absence d'émission physique (ACK CAN).
+
+## 5. Essais énergétiques
+
+Première comparaison chauffage : 49,45 V / 1,3 A contre 48,96 V / 17 A ; surcroît ~768 W ; résistance apparente ~31 mΩ (trames non simultanées).
+
+Essai statique enregistré : 182,8 s, 1828 échantillons, SOC 97 %, deux cycles chauffage. Moyennes sans chauffage ~65–67 W, avec ~873 W. Résistance apparente estimée ~19 mΩ à court terme et ~25 mΩ après stabilisation.
+
+Essai routier filtré 58X : bilan issu de l'analyse de session, 15026 échantillons, SOC 97→72 %, énergie nette 995 Wh, courant maximal 226,7 A, tension minimale 41,51 V. Distance décodée 12,1 km, consommation ~8,22 kWh/100 km à la batterie. Résistance apparente estimée 19–23 mΩ sur cette plage de SOC. Capacité énergétique extrapolée ~3,99 kWh à partir des transitions de SOC ; ce n'est pas un SOH mesuré. Les résultats routiers sont à reproduire à partir des fichiers CSV originaux avant utilisation comme référence métrologique.
+
+Un snapshot d'incident à SOC 44 % indique 34,7 V et 205,7 A. Hypothèses : déséquilibre, groupe de cellules faible, connexion résistive, mesure erronée. Pas de diagnostic établi. Ne pas provoquer volontairement un défaut STOP en roulant.
+
+## 6. Recherche BMS
+
+Pistes : fabricant E4V, chimie NMC sur les premières Ami, 12 groupes série, capacité annoncée 120 Ah. Architecture parallèle contradictoire (2P ou 3P selon les sources évoquées) ; à confirmer sur la version étudiée. Ne pas transposer les données aux variantes LFP récentes.
+
+- [GoingElectric, discussion de rétro-ingénierie](https://www.goingelectric.de/forum/viewtopic.php?lang=en&t=95018)
+- [Stwoowts — Citroen-Ami-Opel-Rocks-e-OBD](https://github.com/stwoowts/Citroen-Ami-Opel-Rocks-e-OBD)
+- [AMI-Display](https://github.com/flrahe/AMI-Display)
+- E4VDiag : nom d'un outil de diagnostic spécifique rapporté dans les recherches ; accès et protocole non établis.
+
+Ces pistes externes sont à vérifier ; aucun document constructeur sur l'algorithme d'équilibrage n'a été obtenu. Une coupure secteur peu après la fin de charge pourrait interrompre l'équilibrage si le BMS dépend de la présence secteur. Hypothèse non démontrée. Observer les fins de charge sous surveillance et comparer les tensions cellulaires avant/après si disponibles.
+
+## 7. Outils et architecture
+
+Fichiers locaux de la session (non publiés ici) : ami-can.log, ami-uds-scan.py/json, ami-did-scan.py/json, essai-chauffage-01.csv/log, essai-roulage-02.zip, ami-can-logger.py, ami-can-logger-v2.py, ami-can-logger-v3.py.
+
+v1 : 580, énergie ; v2 : 581, vitesse et distance ; v3 : filtre 5XX, Ah, signaux candidats 582/591/593/594 et données brutes. CSV cadencé par 580. v3 non validée sur véhicule. Fermer Minicom avant usage.
+
+Architecture envisagée : ESP32 double CAN (Waveshare ESP32-S3-CAN-2CH candidate), stockage local, MQTT au retour Wi-Fi. [Documentation carte](https://docs.waveshare.com/ESP32-S3-CAN-2CH). Vérifier disponibilité des GPIO pour SD, alimentation automobile, terminaison désactivée, mode listen-only des deux contrôleurs. Horodatage commun à prévoir.
+
+Des réseaux secondaires sur les paires OBD 3/8 et 10/11 ont été rapportés ; brochage, polarité, débit et type électrique non confirmés. Ne pas raccorder avant vérification constructeur. Le Vgate n'a pas de multiplexeur logiciel confirmé ; adaptateur physique envisageable uniquement après validation. Ne jamais relier les bus entre eux.
+
+## 8. Suite des travaux
+
+- [x] Accès CAN, SOC, courant, tension.
+- [x] Lecture UDS DTC et snapshots ; automatisation des scans Linux.
+- [ ] Valider v3 et la capture 5XX à l'arrêt.
+- [ ] Identifier les signaux 593/594 par corrélation et documentation.
+- [ ] Obtenir tensions individuelles/min/max, températures et SOH.
+- [ ] Identifier formellement les calculateurs et les réseaux secondaires.
+- [ ] Caractériser capacité en Ah et résistance apparente selon SOC/température.
+- [ ] Valider architecture double CAN et stockage.
+- [ ] Intégrer uniquement les décodages validés dans Ami2MQTT.
+
+Diagnostic UDS en lecture seule, véhicule immobilisé. Ne pas effacer les DTC. Ne pas reproduire le STOP sur route. Les captures brutes et identifiants personnels restent locaux.
