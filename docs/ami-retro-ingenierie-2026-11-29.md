@@ -196,3 +196,56 @@ Des réseaux secondaires sur les paires OBD 3/8 et 10/11 ont été rapportés ; 
 - [ ] Intégrer uniquement les décodages validés dans Ami2MQTT.
 
 Diagnostic UDS en lecture seule, véhicule immobilisé. Ne pas effacer les DTC. Ne pas reproduire le STOP sur route. Les captures brutes et identifiants personnels restent locaux.
+
+## 9. Hardware — interface autonome double CAN
+
+### Architecture proposée
+
+Carte candidate : [Waveshare ESP32-S3-CAN-2CH](https://docs.waveshare.com/ESP32-S3-CAN-2CH). Elle regroupe un ESP32-S3, deux interfaces CAN (TWAI natif et contrôleur SPI externe), une alimentation annoncée 7–36 V, un RTC et des interfaces Wi-Fi/Bluetooth/USB. Vérifier la révision exacte, l'isolation des interfaces et les GPIO disponibles avant achat. Le choix n'est pas encore validé sur véhicule.
+
+- CAN 1 : réseau OBD principal, broches 6/14.
+- CAN 2 : réseau secondaire, paire et polarité à confirmer sur schéma constructeur.
+- Alimentation : OBD 16 (+12 V), masse appropriée 4/5, fusible et interrupteur.
+- Stockage local : microSD SPI, si les GPIO et le partage du bus SPI le permettent.
+- Horodatage commun monotone des deux flux, RTC pour la date absolue.
+- Transfert USB vers PC Linux pour les essais, puis synchronisation MQTT sur Wi-Fi domestique.
+
+### Liste de courses (solution intégrée)
+
+| Quantité | Composant | Remarque |
+|---:|---|---|
+| 1 | Waveshare ESP32-S3-CAN-2CH | Carte double CAN candidate, alimentation intégrée |
+| 1 | Câble OBD2 mâle 16 broches, fils accessibles | Vérifier que toutes les broches utiles sont réellement câblées |
+| 1 | Module microSD SPI compatible logique 3,3 V | Sous réserve de GPIO disponibles ; vérifier le schéma de la carte |
+| 1 | microSD High Endurance 16 ou 32 Go | Journalisation répétée |
+| 1 | Porte-fusible et fusible 1 A | Près de la prise d'alimentation ; calibre à confirmer selon consommation et câblage |
+| 1 | Interrupteur d'alimentation | Coupure physique à l'arrêt |
+| 1 lot | Borniers, fils, gaine et fixation | Montage isolé et protégé mécaniquement |
+
+Un convertisseur DC/DC séparé n'est pas nécessaire pour le prototype si l'entrée intégrée convient ; une protection automobile supplémentaire peut être nécessaire pour une installation permanente.
+
+### Variante à modules séparés
+
+| Quantité | Composant |
+|---:|---|
+| 1 | ESP32 DevKit |
+| 1 | Transceiver CAN compatible 3,3 V (SN65HVD230 pour prototype) |
+| 1 | MCP2515 avec transceiver et interface SPI compatibles 3,3 V |
+| 1 | DC/DC 12 V vers 5 V protégé |
+| 1 | Module microSD SPI et carte |
+| 1 | Câble OBD, fusible, interrupteur et accessoires |
+
+Budget indicatif initial de cette variante : 35–55 €, hors livraison. Pas de prix vérifié pour la carte intégrée.
+
+### Contraintes de sécurité et validation
+
+- Désactiver les terminaisons 120 Ω embarquées : raccordement en dérivation sur bus existants.
+- Ne jamais relier les deux réseaux CAN entre eux ; vérifier type électrique, débit, brochage et polarité du réseau secondaire avant raccordement.
+- Configurer les deux contrôleurs en listen-only dès l'initialisation ; vérifier aussi l'absence d'émission pendant le démarrage et les resets. Préférer une inhibition matérielle TX si disponible.
+- Vérifier protection contre inversion de polarité, transitoires automobiles, sous-tension et consommation au repos. Une TVS ou une plage 7–36 V ne garantit pas une qualification automobile.
+- Valider sur banc puis à l'arrêt : débit soutenu, pertes de trames, horodatage, écriture SD, coupure d'alimentation et reprise des fichiers.
+- Pour une installation permanente, prévoir une coupure basse tension et une stratégie de veille afin de préserver la batterie auxiliaire.
+
+### Évolutions possibles
+
+Acquisition binaire exhaustive avec numéro de bus, identifiant, DLC, données et horodatage ; compteurs de pertes ; tampon circulaire de type flight recorder ; sauvegarde sur événement ; décodage hors ligne ; publication MQTT des seuls signaux validés. Aucun firmware ni montage double CAN n'est encore validé.
