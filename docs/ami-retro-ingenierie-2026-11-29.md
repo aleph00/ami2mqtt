@@ -205,7 +205,7 @@ Carte candidate : [Waveshare ESP32-S3-CAN-2CH](https://docs.waveshare.com/ESP32-
 
 - CAN 1 : réseau OBD principal, broches 6/14.
 - CAN 2 : réseau secondaire, paire et polarité à confirmer sur schéma constructeur.
-- Alimentation : OBD 16 (+12 V), masse appropriée 4/5, fusible et interrupteur.
+- Alimentation : OBD 16 (+12 V) envisagée initialement pour prototype uniquement ; pour le montage définitif, +APC exclusivement et batterie interne (voir §10).
 - Stockage local : microSD SPI, si les GPIO et le partage du bus SPI le permettent.
 - Horodatage commun monotone des deux flux, RTC pour la date absolue.
 - Transfert USB vers PC Linux pour les essais, puis synchronisation MQTT sur Wi-Fi domestique.
@@ -249,3 +249,13 @@ Budget indicatif initial de cette variante : 35–55 €, hors livraison. Pas de
 ### Évolutions possibles
 
 Acquisition binaire exhaustive avec numéro de bus, identifiant, DLC, données et horodatage ; compteurs de pertes ; tampon circulaire de type flight recorder ; sauvegarde sur événement ; décodage hors ligne ; publication MQTT des seuls signaux validés. Aucun firmware ni montage double CAN n'est encore validé.
+
+## 10. Évolution envisagée — alimentation autonome (+APC), 04/12/2026
+
+À étudier ultérieurement, après le diagnostic STOP. Cette exigence remplace l'alimentation permanente par OBD 16 proposée au §9 pour le montage définitif.
+
+- Alimentation véhicule exclusivement sur + après contact, protégée par fusible et DC/DC adapté aux transitoires automobiles ; aucune consommation sur le +12 V permanent ni réinjection vers le véhicule.
+- Batterie interne rechargeable pendant les trajets, avec chargeur adapté à la chimie, protections et power path assurant une transition sans reset. LiFePO4 1S candidate, capacité et courant de recharge à dimensionner après mesures ; protection thermique, notamment interdiction de charge hors plage autorisée.
+- Contact coupé : acquisition passive sur batterie interne pendant charge traction et post-charge si CAN actif ; sommeil profond lorsque le bus est inactif, réveil sur +APC ou activité CAN via transceiver compatible, sans émission ni réveil intempestif du véhicule.
+- Arrêt sécurisé et sauvegarde SD sur batterie interne faible ; télémétrie de son état. Wi-Fi seulement si utile. Vérifier absence de réalimentation parasite par CAN et autres interfaces.
+- Mesurer consommation acquisition/veille et bilan quotidien (environ 50 min de trajet, plusieurs heures de charge/post-charge). Comparer carte double CAN intégrée et architecture basse consommation avant choix définitif. Aucun achat ni développement engagé pour cette évolution.
