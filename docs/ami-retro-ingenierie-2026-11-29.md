@@ -259,3 +259,11 @@ Acquisition binaire exhaustive avec numéro de bus, identifiant, DLC, données e
 - Contact coupé : acquisition passive sur batterie interne pendant charge traction et post-charge si CAN actif ; sommeil profond lorsque le bus est inactif, réveil sur +APC ou activité CAN via transceiver compatible, sans émission ni réveil intempestif du véhicule.
 - Arrêt sécurisé et sauvegarde SD sur batterie interne faible ; télémétrie de son état. Wi-Fi seulement si utile. Vérifier absence de réalimentation parasite par CAN et autres interfaces.
 - Mesurer consommation acquisition/veille et bilan quotidien (environ 50 min de trajet, plusieurs heures de charge/post-charge). Comparer carte double CAN intégrée et architecture basse consommation avant choix définitif. Aucun achat ni développement engagé pour cette évolution.
+
+## 11. Piste de rétro-ingénierie — limites dynamiques de courant (06/12/2026)
+
+Rechercher DCL (Discharge Current Limit) et CCL (Charge Current Limit), si diffusées par le BMS ou le calculateur de traction. Commencer hors ligne sur les trames 58X/59X du fichier local essai-roulage-03, sans nouvel essai routier ni émission CAN.
+
+Séquences candidates rapportées lors de l'analyse du 06/12 : plateau de courant proche de 110 A pendant environ 45 s dans la côte à 4–4,5 km de l'arrêt (SOC ~52–54 %, vitesse décroissante), et régénération en fin de parcours jusqu'à ~59 A. La position de l'accélérateur n'est pas confirmée ; la topographie et le trafic peuvent expliquer une partie du comportement. Les chiffres sont à reproduire à partir des captures originales, et ne prouvent ni un bridage BMS ni une limitation de régénération.
+
+Méthode : rechercher des champs et bits d'état corrélés aux changements de plafond apparent, comparer courant réel, tension pack, tensions cellulaires et températures candidates, SOC et vitesse. Distinguer une consigne de courant d'une mesure ou d'un autre paramètre corrélé ; vérifier endian, signe, échelle, multiplexage et fraîcheur, puis valider sur captures indépendantes (charge normale et roulages déjà enregistrés). Ne publier aucun signal comme CCL/DCL avant validation. Une limite peut être absente du réseau capturé ; ne pas en inventer le décodage. Conserver le mode strictement passif.
