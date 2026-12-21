@@ -1,7 +1,8 @@
 # AmiDiag — cahier des charges pour Codex
 
 **Projet :** `aleph00/ami2mqtt` — application Android « AmiDiag »  
-**État :** spécification de départ, à implémenter par incréments ; aucune APK encore validée.  
+**État au 21 décembre 2026** — v0.2.2 installée, [recette en cours](REPRISE.md). Les évolutions de la v0.3 sont prévues en section 8.
+
 **Objectif prioritaire :** remplacer le PC pendant les trajets quotidiens de la Citroën Ami 2021, sans ajout de matériel.  
 **Date du cadrage :** 17 décembre 2026.
 
@@ -33,13 +34,23 @@ Ne pas modifier le logger Python existant ni les sources externes dans un premie
 
 ### 3.1 Interface simple et lisible
 
-Écran principal, grands chiffres, avec :
-- **SoC** traction (%) ;
+Écran principal, par ordre de priorité :
+- **Tension de la cellule la plus faible** (V) en très grands chiffres avec jauge horizontale pleine largeur, dès qu'une source du minimum instantané entre cellules sera validée ;
+- **SoC** traction (%) en plus petit, sous la jauge ;
 - **courant traction** (A), convention positive = décharge ; négative = récupération/charge ;
 - **tension pack** (V), éventuellement puissance (W) ;
 - **odomètre** (km) et, en second plan, vitesse (km/h) ;
-- éventuellement `0x593` sous l'intitulé **« tension cellule candidate (non validée) »**, jamais « tension minimale » ;
 - états **Bluetooth / acquisition / enregistrement / fraîcheur des données / synchronisation MQTT**.
+
+**Jauge principale** : afficher la tension à deux décimales et un curseur sur des zones fixes, avec les deux seuils inscrits en volts. Seuils configurables indépendamment dans les réglages, conservés localement, avec seuil rouge strictement inférieur au seuil orange. Par défaut :
+
+| Tension | Zone |
+|---|---|
+| < 2,80 V | Rouge |
+| ≥ 2,80 V et < 2,90 V | Orange |
+| ≥ 2,90 V | Neutre |
+
+Ces seuils sont des repères visuels choisis par l'utilisateur. En attendant l'identification du minimum, afficher « Minimum indisponible » et utiliser la jauge pour `0x593` uniquement sous l'intitulé **« Tension cellule candidate (non validée) »**. Ne jamais substituer la moyenne du pack ou un minimum historique au minimum instantané. Si la donnée manque, est périmée ou déconnectée, griser la jauge, retirer le curseur et afficher « — V » avec la cause. Le filtre `58X` exclut `0x593` ; signaler ce cas explicitement.
 
 Les tensions minimale et maximale des cellules, le SoH et les limites BMS CCL/DCL **ne sont pas identifiés de façon fiable** ; afficher « indisponible / non identifié », sans les inventer. Les champs expérimentaux `0x594`, `0x582`, `0x591` doivent rester explicitement marqués « candidats », voire être masqués dans l'interface simple.
 
@@ -110,6 +121,7 @@ Reprendre les calculs de `tools/ami-can-logger-v3.py` pour Wh/Ah cumulés, en di
   3. métadonnées de session (identifiant, début/fin, paramètres de filtre, version, pertes détectées).
 - Utiliser UTC ou date ISO 8601 avec fuseau explicite, plus un temps monotone pour les intervalles (ne pas déduire le temps écoulé de l'horloge murale).
 - Mode de base : démarrage/arrêt manuel clair ; enregistrer même écran éteint. Ensuite : reconnexion automatique et démarrage de capture quand le Vgate est accessible **dans les limites réelles d'Android**.
+- Compression GZIP à la volée activée par défaut pour le CSV et le journal brut. Segments indépendants de 60 secondes, en-tête CSV répété, niveau de compression modéré. Distinguer et conserver les fichiers interrompus.
 - Sauvegardes incrémentales et `flush` périodiques ; fermeture propre des fichiers ; rotation/quotas sans suppression silencieuse de données. Avertissement quand le stockage est insuffisant.
 - Export via partage Android/Storage Access Framework (CSV + brut), **sans permission de stockage globale**. Ne pas transférer automatiquement les traces brutes sur Internet.
 - Pas de GPS ni de suivi de localisation dans le MVP : odomètre et horodatages suffisent.
@@ -119,20 +131,11 @@ Reprendre les calculs de `tools/ami-can-logger-v3.py` pour Wh/Ah cumulés, en di
 **Besoins essentiels** : dernier SoC connu + dernier odomètre connu au retour à domicile. Les données doivent pouvoir être publiées **après le trajet**, même si le téléphone n'est plus connecté au Vgate.
 
 - Paramétrer broker Mosquitto domestique (adresse, port, utilisateur/mot de passe, éventuel TLS). Aucun identifiant hardcodé/commité ; utiliser un stockage de secrets adapté au téléphone.
-- Connexion **uniquement via réseau local autorisé**, pas de dépendance cloud ni d'ouverture Internet du broker. Déclenchement à la reconnexion du Wi-Fi (et reprise si indisponibilité du broker), **sans dépendance obligatoire à la lecture du SSID**.
-- Proposition de topic à confirmer avec la configuration existante : `ami2mqtt/amidiag/state` ; payload JSON versionné contenant au minimum :
-```json
-{
-  "schema": 1,
-  "source": "vgate_can",
-  "observed_at": "2026-12-17T15:00:00Z",
-  "published_at": "2026-12-17T15:05:00Z",
-  "soc_pct": 72,
-  "odometer_km": 12345.6
-}
-```
-  Valeurs illustratives uniquement. Ne publier que les champs **réellement observés**, avec horodatage de **chaque valeur** si leurs dernières observations divergent ; ne pas masquer une mesure ancienne derrière un seul timestamp. Un consommateur Domoticz doit pouvoir calculer la **fraîcheur** et rejeter une donnée périmée.
-- Dernier état `retained` et publication QoS 1 si la bibliothèque le permet ; **la rétention MQTT n'implique pas que la voiture soit connectée ou que la mesure soit actuelle**. Séparer éventuelle disponibilité de la connexion MQTT et disponibilité/âge de la mesure CAN.
+- V0.2 : réseau Wi-Fi domestique identifié par le SSID configuré, sans envoi si inconnu. Autorisations Android de localisation uniquement pour lire le SSID, sans lecture GPS.
+- À partir de la v0.2.1, topic unique **`domoticz/in`**, IDX configurables. Message JSON `udevice` par capteur, avec `idx`, `nvalue`, `svalue`, `schema`, `source`, `observed_at`, `published_at` et `session`. Exemple dans [README.md](README.md#tampon-et-reprise).
+- Avertir si le SSID commence ou finit par un espace. Conserver la correspondance exacte avec le choix enregistré. Permettre le renvoi explicite des dernières mesures déjà acquittées après changement de topic.
+- QoS 1 sans rétention sur ce topic de commandes partagé. Dernier état par grandeur conservé localement, avec acquittement broker individuel. Ni l'acquittement ni la publication n'impliquent archivage ou connexion actuelle du véhicule.
+- Bilan de trajet à l'arrêt : durée, distance, énergie nette, récupération, consommation, SoC, extrema et interruptions.
 - Garantir une **reprise de publication du dernier état** après redémarrage appli ou interruption Wi-Fi ; aucune perte des enregistrements locaux. La synchronisation de **tout l'historique** vers une base maison est **une étape ultérieure**, avec déduplication et conservation documentées, et non une exigence bloquante du premier APK.
 - Domoticz assurera sa propre stratégie de charge ; **AmiDiag n'envoie aucune commande de charge**, et **ne peut pas actualiser le SoC pendant la charge** quand le téléphone n'est plus connecté au véhicule.
 
@@ -158,14 +161,14 @@ Références Android officielles :
 2. **Décodeur pur + tests JVM** : parsing de lignes ELM, `580`, `581`, champs candidats étiquetés, âge et intégration énergétique ; tests unitaires avec trames synthétiques et vérifiées. Séparer complètement cette logique d'Android et du Bluetooth.
 3. **Transport Bluetooth + capture** : sélection d'un appareil appairé, connexion SPP, configuration ELM, `ATMA`, gestion de flux/erreurs et reconnexion, puis journal brut. Ne pas simuler une connexion réelle à défaut d'appareil.
 4. **APK de démonstration** : tableau de bord lisible + service de premier plan + CSV ; tests écran éteint et enceinte Bluetooth sur téléphone réel.
-5. **MQTT** : configuration locale, publication de dernier SoC/odomètre persistés au retour sur Wi-Fi, timestamps, `retained`, reprise et tests avec broker indisponible.
+5. **MQTT** : configuration locale, publication de dernier SoC/odomètre persistés au retour sur Wi-Fi, timestamps, QoS 1 sans rétention sur le topic partagé, reprise et tests avec broker indisponible.
 6. **Finitions** : export, limites stockage, compteurs de pertes, procédure de compilation/installation APK et protocole de recette.
 
 **À chaque étape** : faire le plus petit incrément testable, annoncer ce qui est compilé/testé ou non, fournir commandes de compilation (`./gradlew test`, `./gradlew assembleDebug` si applicables), ne pas affirmer qu'une APK est fonctionnelle sans test. Pas de commit ni push automatique sans accord explicite de l'utilisateur.
 
 ## 6. Critères d'acceptation du MVP
 
-- [ ] Projet Android compilable et APK installable sur le téléphone de test.
+- [x] Projet Android compilable et APK installable sur le téléphone de test.
 - [ ] Appairage et connexion **réellement vérifiés** au Vgate iCar Pro 2S.
 - [ ] Décodages `580/581` corrects sur vecteurs connus et captures, champs candidats non confondus avec données validées.
 - [ ] Journal brut + CSV avec horodatages et indicateurs de pertes, exportables et lisibles après fermeture/reprise.
@@ -185,3 +188,70 @@ Références Android officielles :
 - À cause du STOP intermittent toujours non expliqué dans l'historique du projet, **ne pas organiser d'essai destiné à provoquer le défaut**. Procéder aux premiers essais à l'arrêt, puis ne reprendre un usage routier qu'après résolution du point de sécurité.
 
 **Résultat attendu :** une application sobre, robuste, utilisable au quotidien par une personne qui ne souhaite pas manipuler un PC ni des commandes ELM, et un historique exploitable ultérieurement pour comprendre la batterie de l'Ami.
+
+## 8. Préparation de la v0.3
+
+Décisions du 21 décembre 2026, à implémenter après la v0.2.2.
+
+### 8.1 Bilan MQTT au retour sur le Wi-Fi
+
+Regrouper les trajets en attente depuis la dernière synchronisation réussie,
+même sur plusieurs jours. Garder les journaux de chaque trajet indépendants.
+Conserver `domoticz/in`, les IDX configurables et les dates d’observation.
+
+| Grandeur | Valeur à publier pour le lot |
+|---|---|
+| SoC, odomètre, tension du pack, date de mesure | Dernière observation disponible pour chaque grandeur |
+| Distance, durée, énergie nette et énergie récupérée | Somme des trajets, sans inclure le stationnement entre trajets |
+| Consommation en kWh/100 km | Somme des Wh nets divisée par dix fois la somme des km, sur les mêmes trajets exploitables et avec une distance totale positive |
+| Tensions de cellule candidates | Minimum et maximum du lot, chacun avec le groupe relevé au moment de cet extrême |
+| Écart maximal candidat | Plus grand écart entre les deux tensions d’une **même trame cohérente** `0x593` |
+| Nombre de trajets | Nombre de sessions distinctes, IDX facultatif |
+
+Une donnée absente ne vaut pas zéro. Conserver la provenance des observations
+et signaler les bilans incomplets. Une reconnexion ou la mise à jour d’un bilan
+partiel par le bilan final ne doit jamais compter deux fois la même session.
+
+Persister le lot et les acquittements par IDX. En cas d’interruption, reprendre
+les envois manquants sans additionner de nouveau les trajets. Une fois l’envoi
+commencé, réserver les nouveaux trajets au lot suivant. Ne solder que le lot
+dont toutes les valeurs prévues ont reçu leur PUBACK. Un renvoi manuel doit
+conserver les dates et les totaux d’origine. Un PUBACK ne prouve ni le traitement
+par Domoticz ni l’archivage des fichiers.
+
+### 8.2 Lisibilité de la jauge Vmin
+
+Agrandir et contraster le curseur pour le repérer d’un coup d’œil, sans
+masquer les seuils. Ajuster les dimensions sur téléphone. Garder la mention
+« candidate » tant que le décodage reste hypothétique. Griser la jauge et
+retirer le curseur si la donnée est absente, périmée ou déconnectée, notamment
+avec le filtre `58X` qui exclut `0x593`.
+
+### 8.3 Archivage SFTP des trajets
+
+Au retour sur le Wi-Fi autorisé, envoyer **une archive `.tar` par trajet**
+au serveur Linux, sans USB ni ADB. Garder les segments `.log.gz` et `.csv.gz`
+tels quels. Le serveur dispose déjà de `sshd`. Même si Mosquitto est hébergé
+sur la même machine aujourd’hui, régler séparément l’hôte SSH, le port,
+le compte, l’authentification et le répertoire distant. Activation et reprises
+indépendantes de MQTT, y compris sur le téléphone d’essai.
+
+**Proposition à tester**
+
+1. Séparer les répertoires des deux téléphones. Utiliser un nom stable avec
+   date et identifiant de session. Inclure un bilan JSON et un manifeste
+   SHA-256. Distinguer les sessions interrompues des trajets terminés.
+2. Vérifier la clé d’hôte SSH et protéger les identifiants sur le téléphone.
+   Transférer vers un fichier temporaire `.tar.part`, vérifier le contenu
+   distant par comparaison SHA-256 (relecture SFTP si nécessaire), puis
+   renommer sans écraser un fichier différent.
+3. Persister le résultat par session. Après une coupure, reconnaître une
+   archive finale déjà présente et identique. Un échec ou un conflit conserve
+   les fichiers locaux. Préserver les données utiles à une publication MQTT
+   encore en attente.
+
+**À décider** avant développement de la purge, choisir entre nettoyage manuel
+des archives vérifiées et suppression automatique immédiate ou différée
+(par exemple sept jours). Ne jamais supprimer silencieusement les fichiers
+non vérifiés. Confirmer aussi l’accès SFTP, les droits du compte, le mode
+d’authentification et la bibliothèque Android avec sa licence.

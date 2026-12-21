@@ -1,0 +1,21 @@
+.gradle/
+.kotlin/
+.idea/
+*.iml
+local.properties
+build/
+*.jks
+*.keystore
+*.log
+*.csv
+
+*.log.gz
+*.csv.gz
+*.gz.part
+
+# Notes locales, archives de trajets et paquets générés
+/REPRISE.local.md
+*.tar
+*.tar.part
+*.apk
+*.aab
