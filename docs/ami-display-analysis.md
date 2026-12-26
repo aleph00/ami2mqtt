@@ -16,6 +16,8 @@ Un seul `src/main.cpp` (~1 676 lignes) rassemble acquisition, décodage, calculs
 
 ### Décodage constaté
 
+> Ce tableau décrit le projet amont. Pour l’Ami 2021 étudiée ici, voir le [décodage expérimental de décembre 2026](ami-can-batterie.md). En particulier, ne pas utiliser 0x593 pour surveiller la batterie 12 V.
+
 Débit configuré : 500 kbit/s. Les champs multioctets ci-dessous sont little-endian. Ces définitions issues de rétro-ingénierie restent à valider sur notre Ami.
 
 | ID | Décodage dans le code | Réutilisation / limite |

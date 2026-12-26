@@ -155,6 +155,8 @@ restent possibles. Les champs supplémentaires peuvent être ignorés par
 Domoticz. Contrôler `observed_at` dans le relais si la fraîcheur conditionne
 une automatisation. Aucune commande de charge.
 
+> **Analyse hors ligne du 26 décembre 2026.** Voir les [mesures et vecteurs CAN](../docs/ami-can-batterie.md). Le champ B0 de 0x591 atteint 105. Pour les analyses, conserver les octets bruts, même si l’ancien décodeur renvoie `null`. Les douze voies de 0x5C0 restent expérimentales.
+
 Les cinq IDX expérimentaux sont optionnels. Sur 0x593, hypothèses (indices
 à partir de zéro) : minimum en centivolts B0–1 LE, groupe B2 décalé à droite
 de 2 bits, maximum B3–4 LE décalé à droite de 2 bits, groupe B5 décalé à
@@ -244,7 +246,7 @@ synthétiques en attendant des captures. Aucun import du DBC ou du code AMI-Disp
 - `580` fournit tension non signée, courant et puissance positifs en décharge.
   Un SoC supérieur à 100 invalide la trame entière. Les autres plages physiques
   restent à établir. `581` fournit odomètre et vitesse. Les zéros sont conservés.
-- `593` est une tension cellule candidate, sans minimum établi. `594` fournit
+- `593` est une tension cellule candidate, avec un rôle de minimum étayé sur quatre captures. `594` fournit
   deux entiers bruts non signés sur 16 bits. Les secondes de `582` et le
   pourcentage de `591` sont hypothétiques et valent `null` pour 0xFFFF et
   au-delà de 100 respectivement. Les mots bruts restent accessibles.

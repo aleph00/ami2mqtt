@@ -1,10 +1,10 @@
 # Ami2MQTT
 
-Ami2MQTT est un projet de module ESP32 pour suivre la télémétrie d’une Citroën Ami et la retrouver sur un serveur local à la maison.
+Le dépôt regroupe [AmiDiag pour Android](amidiag/README.md), le [logger PC v3](tools/ami-can-logger-v3.py) et le projet de module autonome ESP32 pour la Citroën Ami.
 
-Le module écoutera le bus CAN du véhicule, enregistrera les mesures pendant les trajets sans Wi-Fi et les publiera vers un broker MQTT Mosquitto au retour à domicile.
+Pour interpréter les captures, commencer par le [décodage CAN batterie de décembre 2026](docs/ami-can-batterie.md). Les résultats expérimentaux ne sont pas tous intégrés à l’application.
 
-## Fonctionnalités prévues
+## Fonctionnalités prévues pour le module ESP32
 
 - Acquisition du niveau de batterie, de la tension et du courant de traction, de la vitesse, du kilométrage et des états du véhicule.
 - Journalisation locale des mesures hors Wi-Fi.
@@ -19,10 +19,11 @@ Le projet privilégie une architecture simple et la réutilisation du décodage 
 
 ## État du projet
 
-Le projet est en phase de cadrage. Aucun firmware n’est encore développé et aucun matériel n’est validé. Le choix des composants, du stockage, de l’alimentation et des garanties de synchronisation reste à arbitrer avant l’implémentation.
+Le module ESP32 est en phase de cadrage. Aucun firmware n’est encore développé et aucun matériel n’est validé. Le choix des composants, du stockage, de l’alimentation et des garanties de synchronisation reste à arbitrer avant l’implémentation.
 
 ## Documentation
 
+- [Journal de rétro-ingénierie CAN et UDS](docs/ami-retro-ingenierie-2026-11-29.md)
 - [Analyse d’AMI-Display et architecture proposée](docs/ami-display-analysis.md)
 - [Plan de développement et décisions à arbitrer](PLAN.md)
 - [Consignes de contribution](AGENTS.md)

@@ -1,5 +1,7 @@
 # Citroën Ami — Rétro-ingénierie CAN et UDS
 
+> **Mise à jour du 26 décembre 2026.** Voir les [résultats sur quatre captures](ami-can-batterie.md) pour 0x591, 0x593, 0x594 et 0x5C0. Ils révisent les hypothèses initiales des sections 4 et 11. Le logger v3 a depuis été utilisé sur le relevé du 6 décembre.
+
 Session du 29 novembre 2026 — Ami 2021. Projet Ami2MQTT.
 Synthèse enrichie du compte rendu initial. Les mesures sont empiriques ; les hypothèses ne constituent pas une spécification constructeur.
 
