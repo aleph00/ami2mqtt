@@ -26,11 +26,13 @@ internal fun volts(raw: Int) = "${raw / 100},${(raw % 100).toString().padStart(2
 internal class VoltageBar(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val outline = Path()
+    private val pointer = Path()
     private val bounds = RectF()
     private var scale = CellScale()
     private var reading: Int? = null
 
     fun update(scale: CellScale, reading: Int?) {
+        if (this.scale == scale && this.reading == reading) return
         this.scale = scale
         this.reading = reading
         invalidate()
@@ -38,8 +40,9 @@ internal class VoltageBar(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val dp = resources.displayMetrics.density
-        val radius = 7 * dp
-        bounds.set(radius, height / 2f - radius, width - radius, height / 2f + radius)
+        val radius = 9 * dp
+        val inset = 14 * dp // keep both arrowheads visible at the ends
+        bounds.set(inset, height / 2f - radius, width - inset, height / 2f + radius)
         fun x(value: Int) = bounds.left + scale.position(value) * bounds.width()
         outline.rewind()
         outline.addRoundRect(bounds, radius, radius, Path.Direction.CW)
@@ -58,13 +61,25 @@ internal class VoltageBar(context: Context) : View(context) {
         canvas.restore()
         reading?.let {
             val center = x(it)
-            paint.strokeCap = Paint.Cap.ROUND
-            paint.strokeWidth = 7 * dp
+            pointer.rewind()
+            for (sign in listOf(-1, 1)) {
+                val edge = height / 2f + sign * 24 * dp
+                pointer.moveTo(center - 11 * dp, edge)
+                pointer.lineTo(center + 11 * dp, edge)
+                pointer.lineTo(center, height / 2f + sign * 8 * dp)
+                pointer.close()
+            }
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.style = Paint.Style.FILL_AND_STROKE
             paint.color = 0xFF09121C.toInt()
-            canvas.drawLine(center, bounds.top - 5 * dp, center, bounds.bottom + 5 * dp, paint)
-            paint.strokeWidth = 3 * dp
+            paint.strokeWidth = 8 * dp
+            canvas.drawLine(center, bounds.top - dp, center, bounds.bottom + dp, paint)
+            paint.strokeWidth = 4 * dp
+            canvas.drawPath(pointer, paint)
             paint.color = bright
-            canvas.drawLine(center, bounds.top - 5 * dp, center, bounds.bottom + 5 * dp, paint)
+            paint.style = Paint.Style.FILL
+            canvas.drawPath(pointer, paint)
+            canvas.drawLine(center, bounds.top - 2 * dp, center, bounds.bottom + 2 * dp, paint)
         }
     }
 }

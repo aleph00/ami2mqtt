@@ -1,23 +1,14 @@
 package fr.aleph00.amidiag
 
-import android.Manifest
-import android.app.Activity
 import android.app.AlertDialog
-import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.text.InputType
-import android.view.WindowInsets
 import android.widget.*
 import kotlin.concurrent.thread
 
-class MqttSettings : Activity() {
+class MqttSettings : WifiSettings() {
     private val store by lazy { SyncStore(this) }
-    private lateinit var form: LinearLayout
-    private lateinit var access: TextView
     private lateinit var status: TextView
     private var configReadable = true
     private val statusListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -35,59 +26,8 @@ class MqttSettings : Activity() {
         super.onStop()
     }
 
-    private fun label(text: String, size: Int = 15) = TextView(this).also {
-        it.text = text
-        it.textSize = size.toFloat()
-        it.setTextColor(if (size > 16) bright else muted)
-        it.setPadding(0, dp(12), 0, dp(4))
-        form.addView(it)
-    }
-
-    private fun field(title: String, value: String, numeric: Boolean = false) = EditText(this).also {
-        val caption = label(title)
-        it.id = android.view.View.generateViewId()
-        caption.labelFor = it.id
-        it.inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        it.setSingleLine()
-        it.setText(value)
-        it.isSaveEnabled = false
-        form.addView(it)
-    }
-
-    private fun button(title: String, click: () -> Unit) = Button(this).also {
-        it.text = title
-        it.isAllCaps = false
-        it.setOnClickListener { click() }
-        form.addView(it)
-    }
-
-    private fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-
-    override fun onResume() {
-        super.onResume()
-        access.text = when {
-            !granted(Manifest.permission.ACCESS_FINE_LOCATION) -> "SSID inaccessible · autoriser la localisation précise"
-            !granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION) -> "Wi-Fi en arrière-plan · choisir « Toujours autoriser »"
-            else -> "Autorisations SSID accordées · laisser la localisation Android activée"
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(28))
-        }
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(0xFF09121C.toInt())
-            addView(form)
-            setOnApplyWindowInsetsListener { view, insets ->
-                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-                insets
-            }
-        })
         label("MQTT · Domoticz", 24)
         status = label(store.status)
         val old = runCatching { store.broker() }.getOrElse {
@@ -102,16 +42,7 @@ class MqttSettings : Activity() {
             form.addView(this)
         }
         val ssid = field("Wi-Fi domestique · nom exact (SSID)", old?.ssid.orEmpty())
-        label("Pour lire le SSID après fermeture, Android exige la localisation précise et l’accès en arrière-plan. AmiDiag ne lit aucune position GPS. Sans accès, les valeurs restent en attente.")
-        access = label("")
-        button("Autorisations Wi-Fi") {
-            if (!granted(Manifest.permission.ACCESS_FINE_LOCATION) &&
-                !getPreferences(MODE_PRIVATE).getBoolean("asked", false)) {
-                getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply()
-                requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION), 41)
-            } else startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        }
+        wifiPermissions()
         if (store.enabled && old != null) {
             button("Réessayer les envois en attente") {
                 scheduleSync()
@@ -155,7 +86,8 @@ class MqttSettings : Activity() {
             if (it == Sensor.CELL_LOW) label("0x593 · hypothèses non validées", 18)
             field(it.label, old?.devices?.get(it)?.toString().orEmpty(), true)
         }
-        label("Enregistrer avec MQTT actif redemande l’envoi des dernières mesures disponibles, y compris celles conservées hors ligne.")
+        label("Les distances, durées et énergies cumulent les trajets hors ligne. La consommation est calculée sur les trajets avec énergie et distance positive.")
+        label("Enregistrer avec MQTT actif redemande le lot en cours ou, à défaut, le dernier lot. Conserver les IDX en attente d’acquittement.")
         val error = label("")
         var saving = false
         fun save(networkName: String) {
@@ -170,10 +102,14 @@ class MqttSettings : Activity() {
             }
             saving = true
             thread {
-                val ok = runCatching { store.configure(config); scheduleSync() }.isSuccess
+                val failure = runCatching { store.configure(config); scheduleSync() }.exceptionOrNull()
                 runOnUiThread {
                     saving = false
-                    if (ok) finish() else error.text = "Échec de sauvegarde ou de planification"
+                    when (failure) {
+                        null -> finish()
+                        is IllegalArgumentException -> error.text = failure.message
+                        else -> error.text = "Échec de sauvegarde ou de planification"
+                    }
                 }
             }
         }

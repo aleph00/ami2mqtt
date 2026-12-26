@@ -105,7 +105,7 @@ class Capture(
     }
 
     private fun record(log: SessionJournal): String {
-        log.event("Début v0.2 filtre=${filter.mask} temps=UTC delta_ns session=${log.id}")
+        log.event("Début v0.3.0-dev filtre=${filter.mask} temps=UTC delta_ns session=${log.id}")
         var end = "Capture arrêtée"
         while (stopped.count > 0) {
             try {

@@ -1,8 +1,9 @@
-# AmiDiag · reprise du 21 décembre 2026
+# AmiDiag · reprise du 22 décembre 2026
 
-**Version installée 0.2.2. Prochaine étape prévue pour la v0.3, le cumul des
-trajets hors ligne.** Les trois évolutions sont décrites dans le
-[cahier des charges](SPEC.md#8-préparation-de-la-v03). Aucune n’est encore codée.
+**Téléphone d’essai en 0.3.0-dev, code 5. Téléphone quotidien en 0.2.2.**
+Les trois évolutions de la [v0.3](SPEC.md#8-préparation-de-la-v03) sont
+implémentées. Mise à jour ADB et lancement de la version de diagnostic
+vérifiés sur le téléphone d’essai. Recette Android en cours.
 
 Lire les [consignes](../AGENTS.md), le [cadrage](../README.md), le
 [plan](../PLAN.md), l’[analyse technique](../docs/ami-display-analysis.md),
@@ -11,7 +12,7 @@ Les mesures et chemins personnels sont dans `REPRISE.local.md` sur le PC
 de travail, hors Git. Ne pas publier de secrets ni de captures. Tout nouveau
 commit ou push demande un accord explicite.
 
-## État vérifié
+## État vérifié en 0.2.2
 
 - Application Kotlin `fr.aleph00.amidiag`, version 0.2.2, code 4. Icône
   adaptative et variante monochrome pour la notification. Mise à jour ADB
@@ -26,7 +27,7 @@ commit ou push demande un accord explicite.
   a conservé les dates d’observation. Mosquitto les a acquittées et
   l’utilisateur a constaté la mise à jour des capteurs dans Domoticz.
   Ce renvoi manuel ne valide pas encore le retour automatique au Wi-Fi.
-- Le tampon actuel conserve la dernière observation **par grandeur**.
+- Le tampon 0.2.2 conserve la dernière observation **par grandeur**.
   Un capteur absent du dernier trajet peut donc afficher une valeur plus
   ancienne. La sauvegarde du bilan partiel à chaque rotation puis du bilan
   final à l’arrêt ne produit aucun cumul entre trajets.
@@ -34,18 +35,46 @@ commit ou push demande un accord explicite.
   dont des essais avec Mosquitto local temporaire. APK debug construite.
   Lint debug a relevé 20 avertissements et aucune erreur.
 
+## Vérifications en 0.3.0-dev
+
+- 62 tests JVM distincts réussis (19 décodeur, 22 capture, 21 application).
+  Avec Mosquitto local, la simulation d’une perte de réseau après le premier
+  PUBACK a permis de vérifier la reprise du seul IDX manquant. APK debug
+  construite, lint debug sans erreur avec 21 avertissements.
+- Curseur agrandi sur les deux vues, seuils sous la barre. Vérifier la
+  lisibilité sur les deux téléphones.
+- [Archivage SFTP](README.md#archivage-sftp) indépendant de MQTT, désactivé
+  par défaut. OpenSSH local temporaire testé sur JVM avec clés éphémères.
+  Diagnostic des refus d’authentification, contrôle de l’empreinte et
+  du type de clé d’hôte, reprise du fichier partiel, reconnaissance
+  du fichier final identique. Contrôles hors réseau des conflits, corruption,
+  espace insuffisant, extraction TAR et manifeste. Aucune purge locale.
+- Voir le [guide du tampon](README.md#tampon-et-reprise). Le service effectue
+  les sauvegardes d’une seule session à la fois. Le dernier bilan remplace
+  les bilans intermédiaires. Le cumul des sessions précédentes reste séparé.
+  Les journaux individuels sont conservés.
+- Les observations 0.2.2 en attente forment un envoi distinct. Vérifier la
+  migration sur Android, la reprise automatique et les IDX dans Domoticz.
+  L’énergie récupérée et le nombre de trajets ont chacun un nouvel IDX facultatif.
+- Le retour au Wi-Fi réel, la persistance Android après redémarrage et la
+  réception par Domoticz restent à tester. Utiliser des IDX de test dédiés
+  sur un environnement isolé sans automatismes.
+
 ## Reprendre le développement
 
-1. Commencer hors ligne par les tests de cumul à partir de `Trip.kt`,
-   `SyncStore.kt` et `Domoticz.kt`. Simuler deux trajets de distances
-   différentes, plusieurs sauvegardes du même trajet, un redémarrage,
-   une publication partielle puis un nouveau trajet. Vérifier la migration
-   des valeurs encore en attente en 0.2.2 sans inventer d’historique.
-2. Agrandir le curseur dans `VoltageBar.kt` et vérifier la lisibilité des
-   seuils et des états indisponibles sur les deux écrans.
-3. Préparer l’export SFTP indépendamment de MQTT. Valider le sous-système
-   SFTP, l’authentification et la politique de nettoyage avant toute purge.
-   Simuler une coupure, un fichier distant différent et un manque d’espace.
+1. Vérifier la [recette Android](README.md#recette-v030-dev-à-réaliser-sur-téléphone)
+   lorsque le matériel et le réseau de test sont disponibles.
+2. Vérifier les extrémités, les seuils et l’état indisponible de la jauge.
+3. Confirmer l’authentification par clé du téléphone, l’accès au serveur
+   SFTP, les droits et la prise en charge des liens physiques OpenSSH.
+   Vérifier le retour au Wi-Fi et le transfert interrompu sur téléphone.
+   L’utilisateur a confirmé le 26 décembre avoir récupéré les archives TAR
+   du téléphone quotidien par SFTP.
+
+Pour la prochaine version uniquement, voir [les demandes de la section 9](SPEC.md#9-prochaine-version)
+sur le nettoyage manuel des trajets archivés et l’échange simplifié de
+l’empreinte serveur et de la clé publique du téléphone. Rien à implémenter
+dans la version en cours.
 
 Le téléphone quotidien est le seul destiné à publier vers les IDX communs.
 Laisser MQTT désactivé sur le téléphone d’essai. Les deux doivent pouvoir

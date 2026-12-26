@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("dashboard", MODE_PRIVATE) }
     private var scale = CellScale()
     private val sync by lazy { SyncStore(this) }
+    private val archives by lazy { ArchiveStore(this) }
     private lateinit var syncStatus: TextView
     private lateinit var recapButton: Button
     private lateinit var status: TextView
@@ -108,7 +109,7 @@ class MainActivity : Activity() {
                 }
                 reason = label("", 14).apply { gravity = Gravity.CENTER }
                 bar = VoltageBar(context)
-                addView(bar, MATCH_PARENT, dp(40))
+                addView(bar, MATCH_PARENT, dp(56))
                 row {
                     minimum = label("", 13).apply { expand() }
                     maximum = label("", 13)
@@ -137,6 +138,11 @@ class MainActivity : Activity() {
                 }
             }
             syncStatus = label("", 14)
+            addView(Button(context).apply {
+                setText(R.string.archive_settings)
+                isAllCaps = false
+                setOnClickListener { startActivity(Intent(context, ArchiveSettings::class.java)) }
+            }, MATCH_PARENT, WRAP_CONTENT)
             recapButton = Button(context).apply {
                 text = "Dernier trajet"
                 isAllCaps = false
@@ -146,6 +152,7 @@ class MainActivity : Activity() {
         }
         setContentView(scroll)
         if (sync.enabled && !BluetoothCapture.running) scheduleSync()
+        if (archives.enabled && !BluetoothCapture.running) scheduleArchive()
         refresh()
     }
 
@@ -202,7 +209,7 @@ class MainActivity : Activity() {
     private var lastRunning = false
 
     private fun refresh() {
-        val info = "Brut et CSV · GZIP local · ${sync.status}"
+        val info = "Brut et CSV · GZIP local · ${sync.status}\nSFTP · ${archives.status}"
         if (syncStatus.text != info) syncStatus.text = info
         recapButton.visibility = if (sync.recap == null || BluetoothCapture.running) View.GONE else View.VISIBLE
         if (hasWindowFocus() && !BluetoothCapture.running && sync.session != null &&

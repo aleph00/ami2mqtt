@@ -25,7 +25,9 @@ internal fun Activity.showScaleDialog(initial: CellScale, save: (CellScale) -> U
     val preview = VoltageBar(this)
     val caption = TextView(this)
     form.addView(caption)
-    form.addView(preview, MATCH_PARENT, dp(36))
+    form.addView(preview, MATCH_PARENT, dp(56))
+    val thresholds = TextView(this).apply { setTextColor(muted) }
+    form.addView(thresholds)
     val slider = SeekBar(this).apply { contentDescription = "Tension d’essai en centivolts" }
     form.addView(slider)
     val labels = listOf("Minimum de l’échelle", "Seuil rouge", "Seuil orange", "Maximum de l’échelle")
@@ -79,6 +81,7 @@ internal fun Activity.showScaleDialog(initial: CellScale, save: (CellScale) -> U
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = scale != null
         error.visibility = if (scale == null) View.VISIBLE else View.GONE
         slider.isEnabled = scale != null
+        thresholds.text = scale?.let { "Rouge < ${volts(it.red)} V   ·   Orange < ${volts(it.orange)} V" }.orEmpty()
         if (scale == null) {
             caption.text = "Aperçu indisponible"
             caption.setTextColor(muted)

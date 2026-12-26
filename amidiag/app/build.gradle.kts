@@ -11,8 +11,8 @@ android {
         applicationId = "fr.aleph00.amidiag"
         minSdk = 31
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.3.0-dev"
     }
 
     compileOptions {
@@ -26,6 +26,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.github.mwiede:jsch:2.28.9")
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
     testImplementation(kotlin("test-junit"))
     testImplementation("org.json:json:20250517")

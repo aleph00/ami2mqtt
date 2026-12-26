@@ -1,5 +1,9 @@
 package fr.aleph00.amidiag
 
+import fr.aleph00.amidiag.can.Traction
+import fr.aleph00.amidiag.capture.Observed
+import fr.aleph00.amidiag.capture.Trip
+import java.time.Instant
 import org.eclipse.paho.client.mqttv3.MqttClient
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
 import org.json.JSONObject
@@ -29,13 +33,24 @@ class MosquittoTest {
             override fun createSocket(a: InetAddress, p: Int): Socket = error("Unexpected")
             override fun createSocket(a: InetAddress, p: Int, b: InetAddress, q: Int): Socket = error("Unexpected")
         }
-        val devices = mapOf(Sensor.SOC to 123)
+        val devices = mapOf(Sensor.SOC to 123, Sensor.TRIPS to 124)
         val cfg = Broker("test", "192.168.10.1", port, false, "", "", devices)
-        val box = Outbox()
-        box.update(mapOf(Sensor.SOC to Reading("0", "2026-01-01T10:00:00Z", "test")))
-        fun attempt() = publish(cfg, box.pending(devices), onlyLocal, { true }, box::acknowledge)
+        val at = Instant.parse("2026-01-01T10:00:00Z")
+        val trip = Trip("a", 30, null, null, 0, Observed(Traction(0.0, 50.0, 0), at),
+            null, null, 0, 50.0, 0.0, 0, 0)
+        var box = Outbox()
+        box.save(trip)
+        var starts = 0
+        fun attempt(stopAfterFirstAck: Boolean = false) {
+            var allowed = true
+            publish(cfg, { starts++; box.begin(devices) }, onlyLocal, { allowed }) { sensor, idx, reading ->
+                box.acknowledge(sensor, idx, reading)
+                if (stopAfterFirstAck) allowed = false
+            }
+        }
         assertFails { attempt() }
-        assertEquals(1, box.pending(devices).size)
+        assertEquals(0, starts)
+        assertTrue(box.hasPending(devices))
         val file = Files.createTempFile("amidiag-test", ".conf").toFile()
         file.writeText("listener $port 127.0.0.1\nallow_anonymous true\npersistence false\n")
         val broker = ProcessBuilder(executable.path, "-c", file.path).redirectErrorStream(true).start()
@@ -51,18 +66,31 @@ class MosquittoTest {
                 val received = LinkedBlockingQueue<Pair<Int, String>>()
                 subscriber.subscribe("domoticz/in", 1) { _, msg -> received.add(msg.qos to msg.toString()) }
                 subscriber.subscribe("domoticz", 1) { _, _ -> received.add(-1 to "Ancien topic") }
-                attempt()
-                assertTrue(box.pending(devices).isEmpty())
+                box.save(trip.copy(id = "b"))
+                // Simulate losing the authorized network immediately after the first real PUBACK.
+                assertFailsWith<IllegalStateException> {
+                    attempt(stopAfterFirstAck = true)
+                }
+                box = Outbox(JSONObject(box.toString()))
+                assertTrue(box.hasPending(devices))
                 val (qos, text) = assertNotNull(received.poll(3, TimeUnit.SECONDS))
                 assertEquals(1, qos)
                 assertEquals(123, JSONObject(text).getInt("idx"))
                 assertEquals("0", JSONObject(text).getString("svalue"))
-                box.resend()
+                assertEquals("b", JSONObject(text).getString("batch"))
                 attempt()
-                assertTrue(box.pending(devices).isEmpty())
+                assertFalse(box.hasPending(devices))
+                val count = JSONObject(assertNotNull(received.poll(3, TimeUnit.SECONDS)).second)
+                assertEquals(124, count.getInt("idx"))
+                assertEquals("2", count.getString("svalue"))
+                box.resend(devices)
+                attempt()
+                assertFalse(box.hasPending(devices))
                 val resent = assertNotNull(received.poll(3, TimeUnit.SECONDS))
                 assertEquals(1, resent.first)
                 assertEquals("2026-01-01T10:00:00Z", JSONObject(resent.second).getString("observed_at"))
+                val resentCount = JSONObject(assertNotNull(received.poll(3, TimeUnit.SECONDS)).second)
+                assertEquals("2", resentCount.getString("svalue"))
                 subscriber.unsubscribe("domoticz/in")
                 subscriber.subscribe("domoticz/in", 1) { _, msg -> received.add(msg.qos to msg.toString()) }
                 assertNull(received.poll(300, TimeUnit.MILLISECONDS))

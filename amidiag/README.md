@@ -1,4 +1,4 @@
-# AmiDiag 0.2.2 · capture et publication différée
+# AmiDiag 0.3.0-dev · capture et bilan des trajets hors ligne
 
 Ouvrir ce dossier dans Android Studio. Le module `:app` contient les vues
 Android et le transport Bluetooth Classic. Les modules JVM `:capture`
@@ -73,7 +73,7 @@ atomiquement. Une coupure peut laisser des fichiers incomplets ou un couple
 partiellement renommé. Les conserver pour inspection séparée. Le vidage ne
 garantit pas la persistance physique. Les segments précédents restent
 indépendants. Les erreurs de stockage arrêtent la capture, sans purge.
-L'export Android et les quotas restent à développer.
+Le partage manuel Android et les quotas restent à développer. L’archivage SFTP est facultatif.
 
 Après copie sur Linux, depuis le dossier d'une session, vérifier les segments
 finalisés et fusionner les CSV avec un seul en-tête :
@@ -108,8 +108,9 @@ les réglages précédents et suspend les envois.
 4. Activer MQTT et enregistrer. Si le SSID contient des espaces en début
    ou fin de saisie, choisir de les retirer ou de les conserver selon le nom
    exact du réseau. L'enregistrement de la configuration active
-   redemande toutes les dernières valeurs disponibles. « Réessayer » ne
-   redemande que les valeurs en attente avec les réglages déjà enregistrés.
+   redemande le lot en cours ou, à défaut, le dernier lot disponible.
+   « Réessayer » ne redemande que les valeurs en attente avec les réglages
+   déjà enregistrés.
    L'historique v0.1 n'est pas importé.
 5. Utiliser de préférence TLS (8883) avec un certificat reconnu par Android
    valide pour l'IP indiquée. Sans TLS (1883), les identifiants et mesures
@@ -127,12 +128,38 @@ n'est nécessaire. Contrôler ensuite les valeurs dans Domoticz.
 
 ### Tampon et reprise
 
-Une entrée par grandeur conserve la dernière observation avec son horodatage
-UTC et sa session. La sauvegarde locale intervient après chaque segment
-fermé (bilan partiel) et à l'arrêt (bilan final). Une mesure plus récente
-remplace l'état précédent de la même grandeur. L'historique reste dans les
-GZIP. Une interruption brutale peut perdre la minute en cours, voire tout
-le bilan avant la première rotation. Ne pas effacer les données Android.
+La v0.3.0-dev regroupe les trajets hors ligne, même sur plusieurs jours.
+Le bilan affiché sur le téléphone et les GZIP restent propres à chaque trajet.
+Les mesures de la v0.2.2 encore en attente sur les IDX configurés passent
+en premier avec leurs dates d’origine. Elles restent séparées du premier
+cumul, car les anciens bilans individuels ne sont pas dans le tampon.
+
+- Le SoC, l’odomètre, la tension du pack et la date proviennent des dernières
+  observations disponibles dans le lot pour chaque grandeur.
+- Durée, distance, énergie nette et récupération sont additionnées sans les
+  stationnements entre trajets. Deux nouveaux IDX facultatifs permettent de
+  publier la récupération en Wh et le nombre de trajets.
+- La consommation vaut `Σ Wh nets / (10 × Σ km)` pour les seuls trajets ayant
+  à la fois une énergie et une distance strictement positive. Par exemple,
+  200 Wh sur 2 km puis 400 Wh sur 8 km donnent 6,00 kWh/100 km.
+- Les valeurs absentes sont omises. Le champ `incomplete` signale un bilan
+  partiel, une erreur, un rejet, une lacune ou une distance ou énergie manquante.
+  Les données expérimentales 593 restent facultatives.
+
+Le téléphone conserve le cumul précédent et le dernier trajet séparément.
+Chaque sauvegarde de segment fermé puis le bilan final remplacent le bilan
+de la session courante. Une interruption brutale peut perdre la minute en
+cours, voire tout le bilan avant la première rotation. Ne pas effacer les
+données Android.
+
+Le lot est figé après connexion au broker, juste avant le premier envoi.
+Les nouveaux trajets commencent alors un autre lot. En cas de coupure, la
+reprise automatique envoie les IDX restant à acquitter avant le lot suivant.
+Conserver les IDX en attente jusqu’à leur acquittement. Un renvoi explicite
+reprend les dates et totaux du lot en cours ou du dernier lot disponible.
+Le champ `batch` identifie le lot par sa dernière session. Les champs
+`session` et `observed_at` désignent la source de chaque mesure ou le dernier
+trajet ayant contribué à la somme. Les anciens messages gardent leur format.
 
 Une tâche Android `JobScheduler` persistante attend le Wi-Fi et vérifie le
 SSID exact du réseau attribué. La socket est liée à ce réseau. Si le SSID
@@ -144,7 +171,7 @@ la planification. La reprise MQTT ne nécessite pas de reconnexion au Vgate.
 Un message JSON par IDX, exemple fictif pour un SoC de 83 % :
 
 ```json
-{"command":"udevice","idx":123,"nvalue":0,"svalue":"83","schema":1,"source":"vgate_can","observed_at":"2026-12-20T10:34:36Z","published_at":"2026-12-20T10:40:00Z","session":"ami-exemple"}
+{"command":"udevice","idx":123,"nvalue":0,"svalue":"83","schema":1,"source":"vgate_can","observed_at":"2026-12-20T10:34:36Z","published_at":"2026-12-20T10:40:00Z","session":"ami-exemple","batch":"ami-exemple","incomplete":false}
 ```
 
 Eclipse Paho Java 1.2.5 publie en MQTT 3.1.1, QoS 1, sans rétention sur
@@ -160,10 +187,11 @@ une automatisation. Aucune commande de charge.
 Les cinq IDX expérimentaux sont optionnels. Sur 0x593, hypothèses (indices
 à partir de zéro) : minimum en centivolts B0–1 LE, groupe B2 décalé à droite
 de 2 bits, maximum B3–4 LE décalé à droite de 2 bits, groupe B5 décalé à
-droite de 4 bits. Écart en mV. Dernière paire cohérente observée, sans
-validation constructeur. Aucun diagnostic.
+droite de 4 bits. Chaque extrême du lot conserve son groupe et sa date.
+L’écart maximal en mV provient d’une même paire cohérente. Ces hypothèses
+restent sans validation constructeur. Aucun diagnostic.
 
-### Recette v0.2.2 à réaliser sur téléphone
+### Recette v0.3.0-dev à réaliser sur téléphone
 
 - Installer par-dessus la version précédente signée avec la même clé, sans désinstaller :
   `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
@@ -171,11 +199,81 @@ validation constructeur. Aucun diagnostic.
   monochrome dans la notification de capture.
 - Sur banc isolé, tester écran verrouillé, lecture A2DP, arrêt par notification,
   bilan puis lecture des GZIP après déverrouillage.
-- Arrêter hors Wi-Fi, fermer l'application. Vérifier l'absence de publication
-  sur un autre SSID, puis le retour du dernier état sur le Wi-Fi autorisé.
+- Avec des IDX de test, terminer deux sessions hors Wi-Fi et fermer
+  l’application. Vérifier l’absence de publication sur un autre SSID,
+  puis les cumuls au retour sur le Wi-Fi autorisé.
   Vérifier la réception de chaque IDX dans Domoticz et les dates côté broker.
 - Répéter broker arrêté puis relancé, et après un redémarrage du téléphone.
   Tester d'abord avec des capteurs sans automatismes.
+
+## Archivage SFTP
+
+**Désactivé par défaut.** Ouvrir **Archivage SFTP** sous le tableau de bord.
+Chaque téléphone a sa propre configuration chiffrée, son propre sous-dossier
+et sa propre tâche de transfert. MQTT peut rester désactivé. L’activation
+inclut les anciennes sessions encore présentes sur le téléphone.
+
+1. Prévoir un compte SFTP et un dossier parent existant sur le serveur Linux.
+   Le compte doit pouvoir créer un sous-dossier, lire et écrire les archives,
+   créer des liens physiques et retirer les fichiers temporaires. Vérifier
+   la disponibilité de [hardlink@openssh.com](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL).
+2. Sur chaque téléphone, utiliser **Afficher et copier ma clé publique**.
+   Ajouter la ligne publique au fichier `authorized_keys` du compte prévu.
+   La clé privée RSA 3072 est générée dans
+   [Android Keystore](https://developer.android.com/privacy-and-security/keystore).
+   L’authentification utilise RSA avec SHA-2. Aucun mot de passe SSH à saisir.
+3. Relever l’empreinte sur le serveur de confiance avec
+   `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub` pour ECDSA P-256
+   ou `ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub` pour RSA.
+   Reporter le champ `SHA256:…` et choisir le type correspondant.
+   Une clé d’hôte différente bloque la connexion.
+4. Saisir le SSID exact, l’IPv4 privée, le port, le compte et le chemin
+   absolu du dossier parent tel que le voit SFTP. Conserver un nom de
+   sous-dossier différent par téléphone. Autoriser la lecture du SSID
+   en arrière-plan comme pour MQTT. Activer et enregistrer. Sans trajet,
+   la tâche vérifie l’accès au dossier. Le premier transfert vérifie les
+   droits nécessaires à l’écriture et à la finalisation.
+5. Contrôler le statut puis, dans un répertoire vide sur le serveur,
+   extraire une archive avec `tar -xf /chemin/vers/archive.tar` et lancer
+   `sha256sum -c SHA256SUMS`. Tester une coupure, la reprise et un conflit
+   avec des données d’essai avant utilisation quotidienne.
+
+Un fichier `AAAA-MM-JJ-ami-<epoch_ms>-<UUID>.tar` par trajet contient les
+GZIP inchangés, les éventuels segments `.part`, `bilan.json` et `SHA256SUMS`.
+Le bilan indique `closed` pour une session clôturée avec bilan, `interrupted`
+si les segments sont incomplets et `unconfirmed` si la clôture est inconnue.
+Le téléphone doit disposer de l’espace temporaire pour un TAR à la fois.
+
+La tâche attend le Wi-Fi autorisé et la fin de la capture. Elle vérifie le
+préfixe d’un `.tar.part` avant reprise puis relit le fichier pour comparer
+son SHA-256. Un lien physique crée le nom final sans écraser un fichier
+concurrent. Seul le nom temporaire est ensuite retiré. La tâche vérifie
+aussi le fichier final avant d’inscrire un reçu local `sftp.json`. Un fichier
+différent reste intact et déclenche un conflit. Les reçus évitent les envois
+répétés vers la même destination. Ils ne détectent pas une suppression
+ultérieure côté serveur. **Aucune purge des journaux locaux.**
+
+Le client utilise [JSch 2.28.9](https://github.com/mwiede/jsch/releases/tag/jsch-2.28.9).
+Sa [licence BSD](app/src/main/assets/JSch-LICENSE.txt) est incluse dans l’APK.
+
+### Si la connexion SFTP échoue
+
+- **Connexion TCP refusée** ou délai dépassé. Vérifier l’adresse, le port
+  et l’accès depuis le Wi-Fi autorisé.
+- **Clé d’hôte différente**. Vérifier l’identité du serveur et son
+  empreinte depuis une source de confiance avant de modifier le réglage.
+- **Authentification SSH refusée**. Dans **Afficher et copier ma clé publique**,
+  relever l’empreinte du téléphone. Sur le serveur, avec le compte SFTP
+  saisi dans AmiDiag, la comparer à la sortie de
+  [`ssh-keygen -lf ~/.ssh/authorized_keys`](https://man.openbsd.org/ssh-keygen).
+  Vérifier la clé sur une seule ligne, le propriétaire et les permissions
+  du dossier personnel, de `.ssh` et du [fichier de clés](https://man.openbsd.org/sshd#AUTHORIZED_KEYS_FILE_FORMAT).
+  L’empreinte du téléphone ne doit jamais remplacer celle du serveur.
+- **Connexion SSH réussie** suivie d’une erreur SFTP. Vérifier le sous-système
+  SFTP, le chemin vu par le compte et ses droits.
+
+Après correction côté serveur, appuyer sur **Réessayer avec les réglages
+enregistrés**. Après modification du formulaire, choisir **Enregistrer**.
 
 ## Jauge de tension
 
@@ -184,7 +282,11 @@ La jauge grise et « — V » signalent l'absence de mesure. Le SoC figure en
 dessous. Le minimum instantané des cellules reste inconnu. La jauge est prévue
 pour afficher la tension **candidate** 0x593 avec son libellé explicite.
 
-Dans **Réglages**, déplacer le curseur de l'aperçu fictif pour vérifier les
+Sur le tableau de bord et dans l’aperçu, deux pointes blanches bordées de
+sombre encadrent la mesure sur une jauge de 56 dp de haut. Les valeurs
+des seuils figurent sous la barre. Sans mesure fraîche, le curseur disparaît.
+
+Dans **Jauge**, déplacer le curseur de l'aperçu fictif pour vérifier les
 zones sans véhicule. L'aperçu reste dans la boîte de dialogue. Seuls les
 quatre paramètres de l'échelle sont enregistrés, en volts avec virgule ou
 point et deux décimales au maximum. Valeurs initiales dans l'ordre :
@@ -220,7 +322,10 @@ et les Build Tools 35.0.0, puis définir `ANDROID_HOME` ou `sdk.dir` dans
 ```
 
 Le test d'intégration MQTT démarre un Mosquitto temporaire sur la boucle
-locale si `/usr/sbin/mosquitto` existe. Sans cet exécutable il est ignoré.
+locale si `/usr/sbin/mosquitto` existe. Le test SFTP utilise un serveur
+OpenSSH temporaire limité à la boucle locale avec des clés éphémères.
+Il est ignoré sans `/usr/sbin/sshd`, sans `/usr/bin/ssh-keygen` ou sous root.
+Le contrôle du TAR utilise les outils Linux `tar` et `sha256sum`.
 
 Sortie attendue après compilation réussie : `app/build/outputs/apk/debug/app-debug.apk`.
 

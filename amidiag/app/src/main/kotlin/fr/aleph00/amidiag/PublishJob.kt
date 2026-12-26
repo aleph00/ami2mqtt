@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 private const val JOB = 202
-private fun wifi() = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+internal fun wifi() = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
     .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
 
 internal fun Context.scheduleSync() {
@@ -64,44 +64,58 @@ class PublishJob : JobService() {
         if (BluetoothCapture.running) return true
         val version = store.revision
         val config = store.broker() ?: return false
-        val pending = store.pending(config)
-        if (pending.isEmpty()) {
+        if (!store.hasPending(config)) {
             if (store.status == SyncStore.WAIT) store.message("Aucune mesure en attente")
             return false
         }
-        val network = params.network ?: return true
-        val cm = getSystemService(ConnectivityManager::class.java)
-        val ready = CountDownLatch(1)
-        val callback = object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
-            @Volatile var ssid: String? = null
-            override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) {
-                if (n != network) return
-                ssid = (caps.transportInfo as? WifiInfo)?.ssid
-                ready.countDown()
-            }
-            override fun onLost(n: Network) {
-                if (n == network) ssid = null
-            }
-        }
-        cm.registerNetworkCallback(wifi(), callback)
-        try {
-            ready.await(4, TimeUnit.SECONDS)
-            fun current() = !BluetoothCapture.running && active === params && store.enabled && store.revision == version
-            fun allowed() = current() && matchesSsid(callback.ssid, config.ssid)
-            if (!current()) return true
-            ssidProblem(callback.ssid, config.ssid)?.let {
-                store.message(it)
-                return true
-            }
+        fun current() = !BluetoothCapture.running && active === params && store.enabled && store.revision == version
+        return onHomeWifi(params, config.ssid, ::current, store::message) { network, allowed ->
             val sockets = if (config.tls) WifiTls { network.bindSocket(it) } else network.socketFactory
-            publish(config, pending, sockets, ::allowed) { sensor, reading ->
-                store.ack(version, sensor, reading)
-            }
-            if (!allowed() || store.pending(config).isNotEmpty()) return true
-            store.message("État acquitté par le broker · $TOPIC")
-            return false
-        } finally {
-            cm.unregisterNetworkCallback(callback)
+            var incomplete = false
+            do {
+                publish(config, { store.begin(version, config) }, sockets, allowed) { sensor, idx, reading ->
+                    store.ack(version, sensor, idx, reading)
+                    incomplete = reading.incomplete
+                }
+                if (!allowed()) return@onHomeWifi true
+            } while (store.hasPending(config))
+            val note = if (incomplete) " · bilan incomplet" else ""
+            store.message("Lot acquitté par le broker · $TOPIC$note")
+            false
         }
     }
+}
+
+internal fun Context.onHomeWifi(
+    params: JobParameters, expected: String, current: () -> Boolean, report: (String) -> Unit,
+    work: (Network, () -> Boolean) -> Boolean
+): Boolean {
+    val network = params.network ?: return true
+    val cm = getSystemService(ConnectivityManager::class.java)
+    val ready = CountDownLatch(1)
+    val callback = object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
+        @Volatile var ssid: String? = null
+        override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) {
+            if (n != network) return
+            ssid = (caps.transportInfo as? WifiInfo)?.ssid
+            ready.countDown()
+        }
+        override fun onLost(n: Network) {
+            if (n == network) ssid = null
+        }
+    }
+    cm.registerNetworkCallback(wifi(), callback)
+    try {
+        ready.await(4, TimeUnit.SECONDS)
+        fun allowed() = current() && matchesSsid(callback.ssid, expected)
+        if (!current()) return true
+        ssidProblem(callback.ssid, expected)?.let {
+            report(it)
+            return true
+        }
+        return work(network, ::allowed)
+    } finally {
+        cm.unregisterNetworkCallback(callback)
+    }
+
 }

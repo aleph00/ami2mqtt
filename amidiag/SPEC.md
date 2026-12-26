@@ -1,7 +1,7 @@
 # AmiDiag — cahier des charges pour Codex
 
 **Projet :** `aleph00/ami2mqtt` — application Android « AmiDiag »  
-**État au 21 décembre 2026** — v0.2.2 installée, [recette en cours](REPRISE.md). Les évolutions de la v0.3 sont prévues en section 8.
+**État au 22 décembre 2026** — v0.2.2 installée. La v0.3.0-dev est [à tester sur téléphone](REPRISE.md).
 
 **Objectif prioritaire :** remplacer le PC pendant les trajets quotidiens de la Citroën Ami 2021, sans ajout de matériel.  
 **Date du cadrage :** 17 décembre 2026.
@@ -191,7 +191,7 @@ Références Android officielles :
 
 ## 8. Préparation de la v0.3
 
-Décisions du 21 décembre 2026, à implémenter après la v0.2.2.
+Décisions du 21 décembre 2026. Les trois fonctionnalités sont implémentées en développement et restent à tester sur Android.
 
 ### 8.1 Bilan MQTT au retour sur le Wi-Fi
 
@@ -236,7 +236,11 @@ sur la même machine aujourd’hui, régler séparément l’hôte SSH, le port,
 le compte, l’authentification et le répertoire distant. Activation et reprises
 indépendantes de MQTT, y compris sur le téléphone d’essai.
 
-**Proposition à tester**
+**Implémentation à tester** — [Guide de configuration](README.md#archivage-sftp).
+La version de travail utilise JSch 2.28.9 sous licence BSD, une clé propre
+à chaque téléphone et une empreinte serveur configurée. Le passage au nom
+final utilise un lien physique OpenSSH suivi du retrait du nom temporaire.
+Les journaux locaux sont conservés.
 
 1. Séparer les répertoires des deux téléphones. Utiliser un nom stable avec
    date et identifiant de session. Inclure un bilan JSON et un manifeste
@@ -250,8 +254,17 @@ indépendantes de MQTT, y compris sur le téléphone d’essai.
    les fichiers locaux. Préserver les données utiles à une publication MQTT
    encore en attente.
 
-**À décider** avant développement de la purge, choisir entre nettoyage manuel
-des archives vérifiées et suppression automatique immédiate ou différée
-(par exemple sept jours). Ne jamais supprimer silencieusement les fichiers
-non vérifiés. Confirmer aussi l’accès SFTP, les droits du compte, le mode
-d’authentification et la bibliothèque Android avec sa licence.
+## 9. Prochaine version
+
+Demandes validées le 26 décembre 2026, à développer lors de la prochaine version.
+
+- **Supprimer les trajets archivés**. Ajouter un bouton de nettoyage manuel
+  sur le téléphone. Seuls les journaux locaux dont l’archive SFTP a été
+  vérifiée par SHA-256 et qui n’ont pas changé depuis sont éligibles.
+  Conserver les trajets en attente, en échec ou en conflit, les données
+  nécessaires à MQTT et les archives du serveur. Aucune purge automatique.
+- **Simplifier l’échange des clés SFTP**. Faciliter l’import de l’empreinte
+  SHA-256 du serveur sur le téléphone et l’export de la clé publique du
+  téléphone vers le PC, sans ressaisie. Étudier les QR codes dans les deux
+  sens. Maintenir la vérification de l’hôte et garder la clé privée dans
+  Android Keystore.

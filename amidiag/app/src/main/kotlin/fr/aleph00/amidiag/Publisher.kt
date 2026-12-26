@@ -12,12 +12,11 @@ import javax.net.ssl.SSLSocketFactory
 /** Only the socket supplied by the selected Wi-Fi network may reach the broker. */
 internal fun publish(
     config: Broker,
-    pending: Map<Sensor, Reading>,
+    begin: () -> Map<Sensor, Reading>,
     sockets: SocketFactory,
     allowed: () -> Boolean,
-    acknowledged: (Sensor, Reading) -> Unit
+    acknowledged: (Sensor, Int, Reading) -> Unit
 ) {
-    if (pending.isEmpty()) return
     check(allowed())
     val protocol = if (config.tls) "ssl" else "tcp"
     val client = MqttClient("$protocol://${config.ip}:${config.port}",
@@ -33,12 +32,14 @@ internal fun publish(
             if (config.user.isNotEmpty()) userName = config.user
             if (config.password.isNotEmpty()) password = config.password.toCharArray()
         })
-        for ((sensor, reading) in pending) {
+        check(allowed())
+        for ((sensor, reading) in begin()) {
             check(allowed())
-            val payload = reading.payload(config.devices.getValue(sensor))
+            val idx = config.devices.getValue(sensor)
+            val payload = reading.payload(idx)
             // Synchronous QoS 1 waits for PUBACK. Retaining a shared command would replay just one IDX.
             client.publish(TOPIC, payload.toByteArray(), 1, false)
-            acknowledged(sensor, reading)
+            acknowledged(sensor, idx, reading)
         }
     } finally {
         runCatching { client.disconnectForcibly(500, 1000) }

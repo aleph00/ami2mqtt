@@ -80,12 +80,14 @@ class CaptureService : Service() {
             capture = session
             BluetoothCapture.session = session
             BluetoothCapture.running = true
+            runCatching { scheduleArchive() }
             main.post(tick)
             thread(name = "ami-spp") {
                 try {
                     session.run()?.let { trip ->
+                        val summary = runCatching { trip.saveSummary(filesDir, filter.mask) }
                         store.save(trip)
-                        BluetoothCapture.failure = null
+                        BluetoothCapture.failure = if (summary.isFailure) "Bilan JSON indisponible · vérifier le stockage" else null
                     }
                 } catch (_: Exception) {
                     BluetoothCapture.failure = "Vérifier le stockage du bilan et la synchronisation"
@@ -95,6 +97,7 @@ class CaptureService : Service() {
                         BluetoothCapture.running = false
                         capture = null
                         runCatching { scheduleSync() }.onFailure { store.message("En attente · planification refusée") }
+                        runCatching { scheduleArchive() }.onFailure { ArchiveStore(this).message("Planification refusée") }
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }

@@ -6,6 +6,8 @@ import kotlin.math.roundToInt
 
 /** Hypothesis from the December recordings, not an identified BMS minimum/maximum. */
 data class CellPair(val low: Int, val high: Int, val lowGroup: Int, val highGroup: Int) {
+    val spreadMv get() = (high - low) * 10
+
     companion object {
         internal fun from593(line: String): CellPair? {
             val b = line.trim().split(Regex("[ \\t]+")).drop(1).map { it.toInt(16) }
@@ -22,6 +24,20 @@ data class CellPair(val low: Int, val high: Int, val lowGroup: Int, val highGrou
 
 data class Observed<T>(val value: T, val at: Instant)
 
+data class CellStats(
+    val latest: Observed<CellPair>,
+    val lowest: Observed<CellPair> = latest,
+    val highest: Observed<CellPair> = latest,
+    val widest: Observed<CellPair> = latest
+) {
+    internal fun add(sample: Observed<CellPair>) = CellStats(
+        sample,
+        if (sample.value.low < lowest.value.low) sample else lowest,
+        if (sample.value.high > highest.value.high) sample else highest,
+        if (sample.value.spreadMv > widest.value.spreadMv) sample else widest
+    )
+}
+
 data class Trip(
     val id: String,
     val seconds: Long,
@@ -30,7 +46,7 @@ data class Trip(
     val startSoc: Int?,
     val traction: Observed<Traction>?,
     val motion: Observed<Motion>?,
-    val cells: Observed<CellPair>?,
+    val cells: CellStats?,
     val maxSpeed: Int?,
     val minPack: Double?,
     val maxCurrent: Double?,
@@ -50,7 +66,7 @@ internal class TripAccumulator {
     private var startSoc: Int? = null
     private var traction: Observed<Traction>? = null
     private var motion: Observed<Motion>? = null
-    private var cells: Observed<CellPair>? = null
+    private var cells: CellStats? = null
     private var maxSpeed: Int? = null
     private var minPack: Double? = null
     private var maxCurrent: Double? = null
@@ -72,7 +88,9 @@ internal class TripAccumulator {
                 maxSpeed = maxOf(maxSpeed ?: 0, result.speedKmh)
             }
             is CellVoltageCandidate -> {
-                cells = CellPair.from593(line)?.let { Observed(it, utc) }
+                val pair = CellPair.from593(line) ?: return
+                val sample = Observed(pair, utc)
+                cells = cells?.add(sample) ?: CellStats(sample)
             }
             else -> return
         }

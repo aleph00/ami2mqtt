@@ -2,4 +2,10 @@
     <string name="app_name">AmiDiag</string>
     <string name="mqtt_publish">Publier les dernières valeurs sur « %1$s »</string>
     <string name="mqtt_resend_failed">Échec de la demande de renvoi</string>
+    <string name="archive_settings">Archivage SFTP</string>
+    <string name="archive_enable">Archiver sur le Wi-Fi autorisé</string>
+    <string name="archive_rsa">Clé d’hôte RSA au lieu d’ECDSA P-256</string>
+    <string name="archive_key_failed">Clé du téléphone indisponible</string>
+    <string name="archive_save_failed">Échec de sauvegarde ou de planification</string>
+    <string name="phone_fingerprint">Empreinte de la clé du téléphone\n%1$s</string>
 </resources>

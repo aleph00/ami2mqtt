@@ -60,6 +60,20 @@ class TripTest {
         }
     }
 
+    @Test fun cellExtremaKeepGroupsAndSpreadFromIndividualFrames() {
+        SessionJournal(dir) { 0L }.use {
+            it.receive("593 5E 01 1C 90 05 50 20 00", 0) // 350–356
+            it.receive("593 60 01 08 B0 05 60 20 00", 1) // 352–364
+            it.disconnect()
+            it.receive("593 6D 01 10 C0 05 80 20 00", 2) // 365–368
+            it.receive("593 5E 01 00 90 05 50 20 00", 3) // invalid group
+            val stats = it.summary(0, 0)!!.cells!!
+            assertEquals(CellPair(350, 356, 7, 5), stats.lowest.value)
+            assertEquals(CellPair(365, 368, 4, 8), stats.highest.value)
+            assertEquals(CellPair(352, 364, 2, 6), stats.widest.value)
+        }
+    }
+
     @Test fun experimentalFieldsRequireConsistentEncoding() {
         assertEquals(CellPair(350, 356, 7, 5), CellPair.from593("593 5E 01 1C 90 05 50 20 00"))
         assertNull(CellPair.from593("593 5E 01 00 90 05 50 20 00"))

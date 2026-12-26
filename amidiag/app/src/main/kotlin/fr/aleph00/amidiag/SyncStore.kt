@@ -13,33 +13,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Latest value per sensor. A late PUBACK never acknowledges a newer observation. */
-internal class Outbox(private val state: JSONObject = JSONObject()) {
-    fun update(values: Map<Sensor, Reading>) {
-        values.forEach { (sensor, reading) -> state.put(sensor.name, reading.json()) }
-    }
-
-    fun pending(devices: Map<Sensor, Int>): Map<Sensor, Reading> = buildMap {
-        for (sensor in devices.keys) {
-            val item = state.optJSONObject(sensor.name) ?: continue
-            if (!item.optBoolean("ack")) put(sensor, Reading.read(item))
-        }
-    }
-
-    fun acknowledge(sensor: Sensor, sent: Reading) {
-        val item = state.optJSONObject(sensor.name) ?: return
-        if (Reading.read(item) == sent) item.put("ack", true)
-    }
-
-    fun resend() {
-        Sensor.entries.forEach { state.optJSONObject(it.name)?.remove("ack") }
-    }
-
-    override fun toString() = state.toString()
-}
-
-private object Credentials {
-    private const val alias = "amidiag-broker-v1"
+internal class SealedSettings(private val alias: String) {
     private fun key(): SecretKey {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         return keys.getKey(alias, null) as? SecretKey ?: KeyGenerator
@@ -50,21 +24,32 @@ private object Credentials {
             }.generateKey()
     }
 
-    fun seal(b: Broker): String {
-        val json = JSONObject().put("ssid", b.ssid).put("ip", b.ip).put("port", b.port)
-            .put("tls", b.tls).put("user", b.user).put("password", b.password)
-        b.devices.forEach { (sensor, idx) -> json.put(sensor.name, idx) }
+    fun seal(json: JSONObject): String {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, key())
         check(c.iv.size == 12)
         return Base64.encodeToString(c.iv + c.doFinal(json.toString().toByteArray()), Base64.NO_WRAP)
     }
 
-    fun open(value: String): Broker {
+    fun open(value: String): JSONObject {
         val bytes = Base64.decode(value, Base64.NO_WRAP)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
-        val json = JSONObject(String(c.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
+        return JSONObject(String(c.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
+    }
+}
+
+private object Credentials {
+    private val storage = SealedSettings("amidiag-broker-v1")
+    fun seal(b: Broker): String {
+        val json = JSONObject().put("ssid", b.ssid).put("ip", b.ip).put("port", b.port)
+            .put("tls", b.tls).put("user", b.user).put("password", b.password)
+        b.devices.forEach { (sensor, idx) -> json.put(sensor.name, idx) }
+        return storage.seal(json)
+    }
+
+    fun open(value: String): Broker {
+        val json = storage.open(value)
         return Broker(json.getString("ssid"), json.getString("ip"), json.getInt("port"),
             json.getBoolean("tls"), json.getString("user"), json.getString("password"),
             Sensor.entries.filter { json.has(it.name) }.associateWith { json.getInt(it.name) })
@@ -104,13 +89,13 @@ internal class SyncStore(context: Context) {
     }
 
     private fun prepareResend(editor: android.content.SharedPreferences.Editor, config: Broker) {
-        val box = box().apply { resend() }
+        val box = box().apply { resend(config.devices) }
         editor.putString("latest", box.toString())
-            .putString("status", if (box.pending(config.devices).isEmpty()) "Aucune mesure à publier" else WAIT)
+            .putString("status", if (!box.hasPending(config.devices)) "Aucune mesure à publier" else WAIT)
     }
 
     fun save(trip: Trip, partial: Boolean = false) = synchronized(lock) {
-        val box = box().apply { update(trip.readings()) }
+        val box = box().apply { save(trip, partial) }
         val prefix = if (partial) "Bilan partiel · dernier segment fermé\n" else ""
         val edit = prefs.edit().putString("latest", box.toString())
             .putString("session", trip.id).putString("recap", prefix + trip.recap())
@@ -118,11 +103,19 @@ internal class SyncStore(context: Context) {
         check(edit.commit())
     }
 
-    fun pending(config: Broker) = synchronized(lock) { box().pending(config.devices) }
+    fun hasPending(config: Broker) = synchronized(lock) { box().hasPending(config.devices) }
 
-    fun ack(rev: String?, sensor: Sensor, reading: Reading) = synchronized(lock) {
+    fun begin(rev: String?, config: Broker) = synchronized(lock) {
+        check(enabled && revision == rev && !BluetoothCapture.running)
+        val box = box()
+        val pending = box.begin(config.devices)
+        check(prefs.edit().putString("latest", box.toString()).commit())
+        pending
+    }
+
+    fun ack(rev: String?, sensor: Sensor, idx: Int, reading: Reading) = synchronized(lock) {
         if (revision == rev) {
-            val box = box().apply { acknowledge(sensor, reading) }
+            val box = box().apply { acknowledge(sensor, idx, reading) }
             check(prefs.edit().putString("latest", box.toString()).commit())
         }
     }
