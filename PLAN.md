@@ -1,5 +1,7 @@
 # Plan Ami2MQTT
 
+[English version](PLAN.en.md)
+
 ## État initial
 
 Analyse documentaire terminée sur AMI-Display `676572601d362af6f5e8e322788daf0afe132425`. Aucun firmware développé, aucun essai matériel réalisé. Analyse détaillée et sources dans [docs/ami-display-analysis.md](docs/ami-display-analysis.md).

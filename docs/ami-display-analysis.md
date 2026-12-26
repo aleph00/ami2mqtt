@@ -1,5 +1,7 @@
 # Analyse AMI-Display et architecture proposée
 
+[English version](ami-display-analysis.en.md)
+
 Module ESP32 de télémétrie pour Citroën Ami : réception CAN exclusivement passive, publication vers un Mosquitto local, journalisation sans Wi-Fi et transfert différé au retour à la maison.
 
 État : cadrage documentaire uniquement ; aucun firmware ni matériel validé. Voir [PLAN.md](../PLAN.md) pour les arbitrages et étapes.

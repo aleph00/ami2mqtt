@@ -1,5 +1,7 @@
 # Ami2MQTT
 
+[English version](README.en.md)
+
 Le dépôt regroupe [AmiDiag pour Android](amidiag/README.md), le [logger PC v3](tools/ami-can-logger-v3.py) et le projet de module autonome ESP32 pour la Citroën Ami.
 
 Pour interpréter les captures, commencer par le [décodage CAN batterie de décembre 2026](docs/ami-can-batterie.md). Les résultats expérimentaux ne sont pas tous intégrés à l’application.

@@ -1,5 +1,7 @@
 # AmiDiag 0.3.0-dev · capture et bilan des trajets hors ligne
 
+[English version](README.en.md)
+
 Ouvrir ce dossier dans Android Studio. Le module `:app` contient les vues
 Android et le transport Bluetooth Classic. Les modules JVM `:capture`
 (session série, protocole ELM, journal brut et CSV compressés) et `:decoder` (télémétrie
