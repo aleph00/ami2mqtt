@@ -2,6 +2,8 @@
 
 [English version](ami-can-batterie.en.md)
 
+**[Mise à jour du 27 décembre · Huit sondes, limites de courant, dates de recharge complète et SOH candidat](ami-can-bms-2026-12-27.md)**
+
 Complément au [journal de rétro-ingénierie](ami-retro-ingenierie-2026-11-29.md). Quatre captures passives sur une même voiture, logger PC v3 le 6 décembre puis AmiDiag les 21, 24 et 25. Les deux premières captures analysées étaient celles du 6 et du 25. Les relevés du 21 et du 24 ont servi à tester les hypothèses.
 
 **Résultat principal.** Le multiplexage de 0x5C0 permet de suivre six paires de tensions candidates. Conserver 0x593 pour les creux rapides. Dans 0x591, deux champs ressemblent à des limites de courant. Garder leurs valeurs brutes. Aucune de ces interprétations ne constitue une consigne de conduite, un seuil de protection ou une spécification constructeur.

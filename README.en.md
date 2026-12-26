@@ -6,6 +6,8 @@ This repository brings together [AmiDiag for Android](amidiag/README.en.md), a [
 
 **Looking for battery data?** Start with the [December 2026 CAN decoding notes](docs/ami-can-batterie.en.md). They include example frames, a Python decoder for the twelve candidate cell-group voltages and cross-checks from four recordings of a 2021 Ami. Some findings have yet to make it into the app.
 
+**[27 December update · Eight temperature channels, current limits, full-charge dates and candidate SOH](docs/ami-can-bms-2026-12-27.en.md)**
+
 ## Planned features for the ESP32 module
 
 - Record battery state of charge, traction voltage and current, speed, odometer and vehicle status.

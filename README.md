@@ -6,6 +6,8 @@ Le dépôt regroupe [AmiDiag pour Android](amidiag/README.md), le [logger PC v3]
 
 Pour interpréter les captures, commencer par le [décodage CAN batterie de décembre 2026](docs/ami-can-batterie.md). Les résultats expérimentaux ne sont pas tous intégrés à l’application.
 
+**[Mise à jour du 27 décembre · Huit sondes, limites de courant, dates de recharge complète et SOH candidat](docs/ami-can-bms-2026-12-27.md)**
+
 ## Fonctionnalités prévues pour le module ESP32
 
 - Acquisition du niveau de batterie, de la tension et du courant de traction, de la vitesse, du kilométrage et des états du véhicule.

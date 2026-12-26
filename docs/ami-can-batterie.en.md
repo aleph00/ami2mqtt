@@ -2,6 +2,8 @@
 
 [Version française](ami-can-batterie.md) · [English home](../README.en.md)
 
+**[27 December update · Eight temperature channels, current limits, full-charge dates and candidate SOH](ami-can-bms-2026-12-27.en.md)**
+
 These findings update the [CAN and UDS log](ami-retro-ingenierie-2026-11-29.en.md). All four passive captures came from one car. We used the v3 PC logger on 6 December and AmiDiag on 21, 24 and 25 December. We developed the hypotheses using the 6 and 25 December captures and checked them against the other two.
 
 **Key finding.** Six multiplexed pairs in 0x5C0 appear to report twelve cell-group voltages. Keep 0x593 for short voltage dips. Two fields in 0x591 resemble current limits. Retain the raw values. These interpretations are experimental. Do not use them as driving instructions, protection thresholds or manufacturer specifications.
