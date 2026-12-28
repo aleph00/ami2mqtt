@@ -12,7 +12,7 @@ internal interface ArchiveRemote {
 
 internal class ArchiveConflict(val file: String) : IOException()
 
-private fun InputStream.hash(length: Long, allowed: () -> Boolean): String {
+internal fun InputStream.hash(length: Long, allowed: () -> Boolean): String {
     val digest = sha256()
     val buffer = ByteArray(65536)
     var left = length

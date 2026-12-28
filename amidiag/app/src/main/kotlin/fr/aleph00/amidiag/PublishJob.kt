@@ -81,6 +81,7 @@ class PublishJob : JobService() {
             } while (store.hasPending(config))
             val note = if (incomplete) " · bilan incomplet" else ""
             store.message("Lot acquitté par le broker · $TOPIC$note")
+            if (Storage(this).autoDays != 0 && ArchiveStore(this).enabled) scheduleArchive()
             false
         }
     }
@@ -90,7 +91,13 @@ internal fun Context.onHomeWifi(
     params: JobParameters, expected: String, current: () -> Boolean, report: (String) -> Unit,
     work: (Network, () -> Boolean) -> Boolean
 ): Boolean {
-    val network = params.network ?: return true
+    return onWifiNetwork(params.network ?: return true, expected, current, report, work)
+}
+
+internal fun Context.onWifiNetwork(
+    network: Network, expected: String, current: () -> Boolean, report: (String) -> Unit,
+    work: (Network, () -> Boolean) -> Boolean
+): Boolean {
     val cm = getSystemService(ConnectivityManager::class.java)
     val ready = CountDownLatch(1)
     val callback = object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {

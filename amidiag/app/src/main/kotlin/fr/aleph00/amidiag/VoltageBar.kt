@@ -11,7 +11,7 @@ import fr.aleph00.amidiag.dashboard.Zone
 
 internal val muted = 0xFFA4B6C7.toInt()
 internal val bright = 0xFFF2F7FC.toInt()
-internal val accent = 0xFF72DCE1.toInt()
+internal val accent = 0xFF53E0CA.toInt()
 internal val track = 0xFF384856.toInt()
 
 internal val Zone.color: Int
@@ -81,5 +81,28 @@ internal class VoltageBar(context: Context) : View(context) {
             canvas.drawPath(pointer, paint)
             canvas.drawLine(center, bounds.top - 2 * dp, center, bounds.bottom + 2 * dp, paint)
         }
+    }
+}
+
+/** Same visual scale as the portrait prototype. The text always shows unclipped power. */
+internal class PowerBar(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    var watts: Double? = null
+        set(value) {
+            if (value != field) { field = value; invalidate() }
+        }
+
+    override fun onDraw(canvas: Canvas) {
+        val zero = width / 3f
+        val middle = height / 2f
+        val x = zero + ((watts ?: 0.0).coerceIn(-6000.0, 12000.0) * width / 18000).toFloat()
+        paint.strokeWidth = height * 0.5f
+        paint.color = track
+        canvas.drawLine(0f, middle, width.toFloat(), middle, paint)
+        paint.color = if (x < zero) accent else 0xFF97BBD3.toInt()
+        canvas.drawLine(zero, middle, x, middle, paint)
+        paint.strokeWidth = 2 * resources.displayMetrics.density
+        paint.color = bright
+        canvas.drawLine(zero, 0f, zero, height.toFloat(), paint)
     }
 }

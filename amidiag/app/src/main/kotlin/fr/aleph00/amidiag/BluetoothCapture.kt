@@ -33,8 +33,8 @@ internal object BluetoothCapture {
     @Volatile var failure: String? = null
 
     @SuppressLint("MissingPermission")
-    fun choose(activity: Activity, report: (String) -> Unit) {
-        if (running) return
+    fun choose(activity: Activity, configureOnly: Boolean = false, report: (String) -> Unit) {
+        if (running && !configureOnly) return
         if (activity.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
             val requested = mutableListOf(Manifest.permission.BLUETOOTH_CONNECT)
             if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -61,7 +61,7 @@ internal object BluetoothCapture {
                 .setPositiveButton("Continuer") { _, _ ->
                     val device = devices[selected]
                     prefs.edit().putString("address", device.address).apply()
-                    confirm(activity, device)
+                    confirm(activity, device, configureOnly)
                 }.show()
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = selected >= 0
         } catch (_: SecurityException) {
@@ -69,7 +69,7 @@ internal object BluetoothCapture {
         }
     }
 
-    private fun confirm(activity: Activity, device: BluetoothDevice) {
+    private fun confirm(activity: Activity, device: BluetoothDevice, configureOnly: Boolean) {
         val prefs = activity.getSharedPreferences("bluetooth", Activity.MODE_PRIVATE)
         var filter = if (prefs.getString("filter", null) == "5XX") CanFilter.EXPERIMENTAL else CanFilter.STANDARD
         AlertDialog.Builder(activity)
@@ -78,7 +78,11 @@ internal object BluetoothCapture {
                 filter = if (i == 0) CanFilter.STANDARD else CanFilter.EXPERIMENTAL
             }
             .setNegativeButton("Annuler", null)
-            .setPositiveButton("Continuer") { _, _ ->
+            .setPositiveButton(if (configureOnly) "Enregistrer" else "Continuer") { _, _ ->
+                if (configureOnly) {
+                    prefs.edit().putString("filter", filter.mask).apply()
+                    return@setPositiveButton
+                }
                 AlertDialog.Builder(activity)
                     .setTitle("Capture ${filter.mask} · banc isolé")
                     .setMessage("Déconnecter le PC du Vgate. Le mode silencieux ne garantit pas " +

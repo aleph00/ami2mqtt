@@ -45,6 +45,7 @@ abstract class WifiSettings : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (!::access.isInitialized) return
         access.text = when {
             !granted(Manifest.permission.ACCESS_FINE_LOCATION) -> "SSID inaccessible · autoriser la localisation précise"
             !granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION) -> "Wi-Fi en arrière-plan · choisir « Toujours autoriser »"

@@ -23,11 +23,11 @@ data class CellVoltageCandidate(val raw: Int) : Candidate {
     val volts: Double get() = raw / 100.0
 }
 data class TemperatureCandidates(val firstRaw: Int, val secondRaw: Int) : Candidate
-data class ChargeRemainingCandidate(val raw: Int) : Candidate {
+data class ChargeRemainingCandidate(val raw: Int, val health: Int = 0) : Candidate {
     // Unit unconfirmed. The v3 logger assumes seconds.
     val secondsCandidate: Int? get() = raw.takeUnless { it == 0xffff }
 }
-data class ChargerCandidate(val raw: Int) : Candidate {
+data class ChargerCandidate(val raw: Int, val dcl: Int = 0) : Candidate {
     val percentCandidate: Int? get() = raw.takeIf { it <= 100 }
 }
 
@@ -61,8 +61,15 @@ fun decodeElmLine(line: String): ElmLine {
             Traction(-le16(0).toShort().toInt() / 10.0, le16(2) / 100.0, bytes[5])
         }
         0x581 -> Motion((le16(4) or (bytes[6] shl 16)) / 10.0, bytes[7])
-        0x582 -> ChargeRemainingCandidate(le16(0))
-        0x591 -> ChargerCandidate(le16(0))
+        0x582 -> ChargeRemainingCandidate(le16(0), bytes[6])
+        0x590 -> when (val page = bytes[6]) {
+            0x41 -> Page(page, bytes[0], null)
+            0x43, 0x44 -> Page(page, le16(0), null)
+            0x91 -> Page(page, 0, chargeDate(bytes))
+            else -> ElmLine.Unsupported(id)
+        }
+        0x5C0 -> Multiplex(bytes[3] shr 6, bytes[7] shr 3, le16(2) and 16383, le16(4) shr 3)
+        0x591 -> ChargerCandidate(le16(0), le16(2))
         0x593 -> CellVoltageCandidate(le16(0))
         0x594 -> TemperatureCandidates(le16(0), le16(3))
         else -> ElmLine.Unsupported(id)

@@ -22,7 +22,7 @@ fun cellReading(
 }
 
 // All settings use the same integer centivolts as 0x593.
-data class CellScale(val min: Int = 250, val red: Int = 280, val orange: Int = 290, val max: Int = 420) {
+data class CellScale(val min: Int = 250, val red: Int = 280, val orange: Int = 300, val max: Int = 420) {
     init {
         require(valid(min, red, orange, max))
     }

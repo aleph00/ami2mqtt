@@ -21,6 +21,13 @@ data class LiveData(
     val motion: Observation<Motion>?,
     val cell: Observation<CellVoltageCandidate>?,
     val lastFrameNs: Long?,
+    val battery: Battery = Battery(),
+    val limits: Observation<ChargerCandidate>? = null,
+    val temperatures: Observation<TemperatureCandidates>? = null,
+    val remaining: Observation<ChargeRemainingCandidate>? = null,
+    val pair: CellPair? = null,
+    val whPerKm: Double? = null,
+    val trip: Trip? = null,
 )
 
 data class CaptureState(
@@ -46,6 +53,7 @@ class Capture(
     @Volatile private var active: SerialLink? = null
     private var errors = 0
     private var invalid = 0
+    private var pair: CellPair? = null
     private var lastFrame: Long? = null
 
     fun stop() {
@@ -66,7 +74,11 @@ class Capture(
             is ElmLine.MonitorEvent -> return result
             else -> lastFrame = ns
         }
-        publish("Capture · ${filter.mask}", LiveData(telemetry.traction, telemetry.motion, telemetry.cell, lastFrame))
+        if (result is CellVoltageCandidate) pair = CellPair.from593(line)
+        with(telemetry) {
+            publish("Capture · ${filter.mask}", LiveData(traction, motion, cell, lastFrame,
+                battery, charger, temperatures, remaining, pair, consumption.whPerKm, log.summary(errors, invalid)))
+        }
         return result
     }
 
@@ -105,7 +117,7 @@ class Capture(
     }
 
     private fun record(log: SessionJournal): String {
-        log.event("Début v0.3.0-dev filtre=${filter.mask} temps=UTC delta_ns session=${log.id}")
+        log.event("Début v0.4.0 filtre=${filter.mask} temps=UTC delta_ns session=${log.id}")
         var end = "Capture arrêtée"
         while (stopped.count > 0) {
             try {
@@ -126,6 +138,7 @@ class Capture(
                 stopped.await(retryMs, TimeUnit.MILLISECONDS)
             } finally {
                 log.disconnect()
+                pair = null
                 lastFrame = null
             }
         }

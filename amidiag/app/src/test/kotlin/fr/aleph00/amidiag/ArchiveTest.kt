@@ -15,7 +15,7 @@ import kotlin.test.*
 
 class ArchiveTest {
     private val dir = Files.createTempDirectory(File("build").absoluteFile.toPath(), "ami-archive").toFile()
-    private val folder = dir.resolve("ami-1797897600000-12345678-9abc-4def-b012-3456789abcde").apply { mkdir() }
+    private val folder = dir.resolve("ami-${System.currentTimeMillis() - 60000}-12345678-9abc-4def-b012-3456789abcde").apply { mkdir() }
     private val csv = folder.resolve("000000.csv.gz")
     private val raw = folder.resolve("000000.log.gz")
     private val remote = dir.resolve("remote").apply { mkdir() }
@@ -35,6 +35,88 @@ class ArchiveTest {
         }
     }
     @AfterTest fun clean() { dir.deleteRecursively() }
+    @Test fun cleanupChecksLocalAndRemoteContents() {
+        val archive = closed()
+        archive.transfer(local, "home", dir) { true }
+        val selection = inspect(folder, policy)
+        val server = remote.resolve(archive.name)
+        val good = server.readBytes()
+        server.delete()
+        assertFails { selection.clean(local, { policy }) { true } }
+        server.writeBytes(good.reversedArray())
+        assertFails { selection.clean(local, { policy }) { true } }
+        server.writeBytes(good)
+        val old = csv.lastModified()
+        csv.writeBytes(csv.readBytes().reversedArray())
+        csv.setLastModified(old)
+        assertFails { selection.clean(local, { policy }) { true } }
+        assertTrue(csv.exists() && raw.exists())
+        assertFalse(folder.marker().exists())
+    }
+
+    @Test fun recheckRulesBeforeFirstDeletion() {
+        val archive = closed()
+        archive.transfer(local, "home", dir) { true }
+        val selection = inspect(folder, policy)
+        for (changed in listOf(policy.copy(days = 0), policy.copy(blocked = "Capture"),
+                policy.copy(destination = "different"), policy.copy(pinned = setOf(folder.name)))) {
+            var first = true
+            assertFails { selection.clean(local, { if (first) policy.also { first = false } else changed }) { true } }
+        }
+        val offline = object : ArchiveRemote by local {
+            override fun read(name: String): InputStream = throw IOException()
+        }
+        assertFails { selection.clean(offline, { policy }) { true } }
+        assertTrue(csv.exists() && raw.exists())
+    }
+
+    @Test fun interruptedRemovalRechecksRemoteAndRemainingLogs() {
+        val archive = closed()
+        archive.transfer(local, "home", dir) { true }
+        val receipt = archive.receipt.readText()
+        val selection = inspect(folder, policy)
+        assertFails { selection.clean(local, { policy }) { csv.exists() } }
+        assertFalse(csv.exists())
+        assertTrue(raw.exists())
+        val afterRestart = inspect(folder, policy)
+        assertTrue(afterRestart.eligible)
+        val tar = remote.resolve(archive.name)
+        val good = tar.readBytes()
+        tar.writeText("modified")
+        assertFails { afterRestart.clean(local, { policy }) { true } }
+        assertTrue(raw.exists())
+        tar.writeBytes(good)
+        assertEquals(afterRestart.bytes, afterRestart.clean(local, { policy }) { true })
+        assertFalse(raw.exists())
+        assertEquals(receipt, archive.receipt.readText())
+        assertTrue(folder.resolve(MANIFEST).exists() && folder.resolve(SUMMARY).exists())
+        assertEquals("done", JSONObject(folder.marker().readText()).getString("state"))
+        assertContentEquals(good, tar.readBytes())
+        assertFalse(inspect(folder, policy).eligible)
+    }
+    private fun closed(): TripArchive {
+        val trip = Trip(folder.name, 16, 0.1, null, null, null, null, null, null, null, null, 0, 0)
+        trip.saveSummary(dir, "5XX")
+        return TripArchive(folder)
+    }
+    private val policy get() = Policy("home", 30, now = java.time.Instant.now().plusSeconds(100L * 86400))
+
+    @Test fun inventoryNeverDeletes() {
+        assertFalse(inspect(folder, policy).eligible)
+        val archive = closed()
+        assertFalse(inspect(folder, policy).eligible)
+        archive.transfer(local, "home", dir) { true }
+        assertTrue(inspect(folder, policy).eligible)
+        assertEquals(csv.length() + raw.length(), inspect(folder, policy).bytes)
+        assertFalse(inspect(folder, policy.copy(destination = "different")).eligible)
+        assertFalse(inspect(folder, policy.copy(pinned = setOf(folder.name))).eligible)
+        assertFalse(inspect(folder, policy.copy(blocked = "MQTT")).eligible)
+        assertFalse(inspect(folder, policy.copy(days = 0)).eligible)
+        assertFalse(inspect(folder, policy.copy(now = java.time.Instant.EPOCH)).eligible)
+        folder.resolve("000001.log.gz.part").writeText("incomplete")
+        assertFalse(inspect(folder, policy).eligible)
+        assertTrue(raw.exists() && csv.exists())
+    }
 
     private fun command(vararg args: String) {
         val p = ProcessBuilder(*args).directory(dir).redirectErrorStream(true).start()
@@ -132,7 +214,96 @@ class ArchiveTest {
         assertTrue(SshProblem.TIMEOUT.retry)
     }
 
+    @Test(timeout = 45000) fun capturePublishArchiveAndClean() {
+        val link = object : fr.aleph00.amidiag.capture.SerialLink {
+            lateinit var capture: fr.aleph00.amidiag.capture.Capture
+            private val stream = ("ELM327\r>" + "OK\r>".repeat(9) +
+                "580 F3 FF 51 13 0A 63 13 00\r581 00 00 00 00 11 00 00 00\r" +
+                "593 1F 01 30 C4 04 50 20 00\r580 F3 FF 51 13 0A 63 13 00\r" +
+                "581 00 00 00 00 12 00 00 08\r").byteInputStream()
+            override val input = object : FilterInputStream(stream) {
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    if (available() == 0) capture.stop()
+                    return super.read(b, off, len)
+                }
+            }
+            override val output = ByteArrayOutputStream()
+            override fun connect() = Unit
+            override fun close() = Unit
+        }
+        var ns = 0L
+        link.capture = fr.aleph00.amidiag.capture.Capture(dir, fr.aleph00.amidiag.capture.CanFilter.EXPERIMENTAL,
+            { ns += 1_000_000; ns }, { link }, 0)
+        val trip = assertNotNull(link.capture.run())
+        assertEquals(0.1, trip.distanceKm)
+        assertEquals(287, trip.cells?.lowest?.value?.low)
+        trip.saveSummary(dir, "5XX")
+        val box = Outbox().apply { save(trip) }
+        val archive = TripArchive(dir.resolve(trip.id))
+        val devices = mapOf(Sensor.SOC to 123, Sensor.TRIPS to 124)
+        withTestSsh { config, key, socket ->
+            withSftp(config, key, socket, { true }) { server ->
+                archive.transfer(server, config.destination, dir) { true }
+                val rules = policy.copy(destination = config.destination)
+                fun current() = if (box.hasPending(devices)) rules.copy(blocked = "MQTT") else rules
+                assertFalse(inspect(archive.folder, current()).eligible)
+                withTestBroker { broker, sockets ->
+                    publish(broker, { box.begin(devices) }, sockets, { true }, box::acknowledge)
+                }
+                assertFalse(box.hasPending(devices))
+                val row = inspect(archive.folder, current())
+                assertTrue(row.eligible)
+                assertEquals(row.bytes, row.clean(server, ::current) { true })
+                assertTrue(TripArchive(archive.folder).empty)
+                assertTrue(server.size(archive.name)!! > 0)
+                assertTrue(archive.folder.resolve(SUMMARY).exists())
+            }
+        }
+    }
+
     @Test(timeout = 45000) fun isolatedOpenSsh() {
+        withTestSsh { config, key, socket ->
+            assertFailsWith<HostMismatch> {
+                withSftp(config.copy(fingerprint = fingerprint(byteArrayOf(1))), key, socket, { true }) {
+                    fail("Wrong host accepted")
+                }
+            }
+            val incompatible = assertFailsWith<SshFailure> {
+                withSftp(config.copy(rsaHost = true), key, socket, { true }) {
+                    fail("Wrong host type accepted")
+                }
+            }
+            assertEquals(SshProblem.HOST_TYPE, incompatible.problem)
+            val authorized = dir.resolve("authorized_keys")
+            val original = authorized.readText()
+            authorized.writeText("")
+            val refused = assertFailsWith<SshFailure> {
+                withSftp(config, key, socket, { true }) { fail("Unexpected authentication") }
+            }
+            assertEquals(SshProblem.AUTH, refused.problem)
+            authorized.writeText(original)
+            val archive = closed()
+            val phone = remote.resolve("phone")
+            withSftp(config, key, socket, { true }) { server ->
+                val part = phone.resolve(archive.name + ".part")
+                assertFails { archive.transfer(server, config.destination, dir) { part.length() < 1000 } }
+                assertTrue(part.length() > 0)
+            }
+            withSftp(config, key, socket, { true }) { server ->
+                archive.transfer(server, config.destination, dir) { true }
+                archive.transfer(server, config.destination, dir) { true }
+                assertTrue(archive.verified(config.destination))
+                assertEquals(listOf(archive.name), phone.list()!!.toList())
+                val rules = policy.copy(destination = config.destination)
+                val trip = inspect(folder, rules)
+                assertEquals(trip.bytes, trip.clean(server, { rules }) { true })
+                assertTrue(phone.resolve(archive.name).exists())
+                assertFalse(csv.exists() || raw.exists())
+            }
+        }
+    }
+
+    private fun withTestSsh(work: (ArchiveConfig, PhoneIdentity, () -> Socket) -> Unit) {
         val sshd = File("/usr/sbin/sshd")
         assumeTrue(sshd.canExecute() && File("/usr/bin/ssh-keygen").canExecute() && System.getProperty("user.name") != "root")
         val loopback = InetAddress.getByName("127.0.0.1")
@@ -171,38 +342,7 @@ class ArchiveTest {
                 override fun connect(endpoint: SocketAddress, timeout: Int) =
                     super.connect(InetSocketAddress(loopback, port), timeout)
             }
-            assertFailsWith<HostMismatch> {
-                withSftp(config.copy(fingerprint = fingerprint(byteArrayOf(1))), key, ::socket, { true }) {
-                    fail("Wrong host accepted")
-                }
-            }
-            val incompatible = assertFailsWith<SshFailure> {
-                withSftp(config.copy(rsaHost = true), key, ::socket, { true }) {
-                    fail("Wrong host type accepted")
-                }
-            }
-            assertEquals(SshProblem.HOST_TYPE, incompatible.problem)
-            val authorized = dir.resolve("authorized_keys")
-            val original = authorized.readText()
-            authorized.writeText("")
-            val refused = assertFailsWith<SshFailure> {
-                withSftp(config, key, ::socket, { true }) { fail("Unexpected authentication") }
-            }
-            assertEquals(SshProblem.AUTH, refused.problem)
-            authorized.writeText(original)
-            val archive = TripArchive(folder)
-            val phone = remote.resolve("phone")
-            withSftp(config, key, ::socket, { true }) { server ->
-                val part = phone.resolve(archive.name + ".part")
-                assertFails { archive.transfer(server, config.destination, dir) { part.length() < 1000 } }
-                assertTrue(part.length() > 0)
-            }
-            withSftp(config, key, ::socket, { true }) { server ->
-                archive.transfer(server, config.destination, dir) { true }
-                archive.transfer(server, config.destination, dir) { true }
-                assertTrue(archive.verified(config.destination))
-                assertEquals(listOf(archive.name), phone.list()!!.toList())
-            }
+            work(config, key, ::socket)
         } catch (e: Throwable) {
             throw AssertionError(log.readText(), e)
         } finally {

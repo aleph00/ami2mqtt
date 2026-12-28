@@ -1,5 +1,10 @@
 package fr.aleph00.amidiag
 
+import android.Manifest
+import android.app.AlertDialog
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.widget.ImageView
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.SharedPreferences
@@ -17,6 +22,20 @@ class ArchiveSettings : WifiSettings() {
         status.text = store.status
     }
 
+    private var camera: CameraDialog? = null
+    private lateinit var importPin: (String) -> Unit
+
+    private fun scan() {
+        camera = CameraDialog(this, importPin).also { it.show() }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code != 51) return
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) scan()
+        else Toast.makeText(this, "Caméra refusée · le collage reste disponible", Toast.LENGTH_LONG).show()
+    }
+
     override fun onStart() {
         super.onStart()
         store.prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -24,6 +43,7 @@ class ArchiveSettings : WifiSettings() {
     }
 
     override fun onStop() {
+        camera?.close()
         store.prefs.unregisterOnSharedPreferenceChangeListener(listener)
         super.onStop()
     }
@@ -41,7 +61,7 @@ class ArchiveSettings : WifiSettings() {
             isChecked = store.enabled
             form.addView(this)
         }
-        label("Tous les trajets locaux, y compris les anciens et les captures interrompues, seront copiés sur le serveur. Les originaux restent sur le téléphone. MQTT est indépendant.")
+        label("Tous les trajets locaux, y compris les anciens et les captures interrompues, seront copiés sur le serveur. Le nettoyage local est réglé séparément. MQTT est indépendant.")
         if (store.enabled) button("Réessayer avec les réglages enregistrés") {
             store.prefs.edit().putBoolean("check", true).putString("status", "Nouvel essai planifié · attente du Wi-Fi").apply()
             scheduleArchive()
@@ -63,23 +83,62 @@ class ArchiveSettings : WifiSettings() {
             form.addView(this)
         }
         val pin = field("Empreinte SHA256 de la clé d’hôte", old?.fingerprint.orEmpty())
+        var confirmed = old?.fingerprint to rsa.isChecked
+        fun review(value: String) {
+            val proposed = value.trim()
+            if (!validPin(proposed)) {
+                pin.error = "Empreinte invalide · coller uniquement le champ SHA256 complet"
+                Toast.makeText(this, "Empreinte invalide", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val type = rsa.isChecked
+            AlertDialog.Builder(this).setTitle(if (old == null) "Confirmer l’hôte" else "Remplacer la clé d’hôte ?")
+                .setMessage("Comparer avec le serveur de confiance.\n\n${if (type) "RSA" else "ECDSA P-256"}\n$proposed")
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Confirmer") { _, _ ->
+                    pin.setText(proposed)
+                    confirmed = proposed to type
+                    pin.error = null
+                }.show()
+        }
+        importPin = ::review
+        rsa.setOnCheckedChangeListener { _, _ -> pin.text.clear() }
+        button("Scanner le QR du serveur") {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scan()
+            else requestPermissions(arrayOf(Manifest.permission.CAMERA), 51)
+        }
+        button("Coller et examiner l’empreinte") {
+            review(getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString().orEmpty())
+        }
         label("Clé du téléphone", 20)
         label("Ajouter la clé publique à authorized_keys du compte SFTP. Chaque téléphone conserve sa clé privée dans Android Keystore.")
         val phoneFingerprint = label("").apply { setTextIsSelectable(true) }
         val publicKey = label("").apply { setTextIsSelectable(true) }
-        button("Afficher et copier ma clé publique") {
+        val qr = ImageView(this).apply {
+            adjustViewBounds = true
+            contentDescription = "QR de la clé publique du téléphone"
+            form.addView(this)
+        }
+        button("Afficher le QR et ma clé publique") {
             thread {
                 val identity = runCatching { phoneKey() }.getOrNull()
                 val key = identity?.authorizedKey()
                 val digest = identity?.let { fingerprint(it.publicKeyBlob) }
+                val bitmap = key?.let { Bitmap.createBitmap(qrPixels(it, 900), 900, 900, Bitmap.Config.ARGB_8888) }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     phoneFingerprint.text = digest?.let { getString(R.string.phone_fingerprint, it) }.orEmpty()
                     publicKey.text = key ?: getString(R.string.archive_key_failed)
-                    if (key != null) getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText("Clé publique AmiDiag", key))
+                    qr.setImageBitmap(bitmap)
                 }
             }
+        }
+        button("Copier la clé publique") {
+            val key = publicKey.text.toString()
+            if (key.startsWith("ssh-rsa ")) {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Clé publique AmiDiag", key))
+                Toast.makeText(this, "Clé publique copiée", Toast.LENGTH_SHORT).show()
+            } else Toast.makeText(this, "Afficher la clé publique d’abord", Toast.LENGTH_SHORT).show()
         }
         val error = label("")
         var saving = false
@@ -92,6 +151,11 @@ class ArchiveSettings : WifiSettings() {
                     pin.text.toString().trim(), rsa.isChecked)
             } catch (e: IllegalArgumentException) {
                 error.text = e.message
+                return@button
+            }
+            if (config != null && confirmed != (config.fingerprint to config.rsaHost)) {
+                review(config.fingerprint)
+                error.setText(R.string.archive_reviewed)
                 return@button
             }
             saving = true

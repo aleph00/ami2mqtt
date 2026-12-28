@@ -1,6 +1,31 @@
-# AmiDiag · reprise du 22 décembre 2026
+# AmiDiag · reprise du 28 décembre 2026
 
-**Prochaine version · 28 décembre 2026** — [Feuille de route et recette](ROADMAP.md) · [Maquette portrait](AmiDiag_HMI_Stockage.html). Les deux volets, les QR SFTP et le nettoyage manuel ou automatique (« Jamais » par défaut) restent à développer. Le texte ci-dessous décrit la version antérieure à ces travaux.
+**0.4.0, code 6** — APK de test locale dans `app/build/outputs/apk/debug/app-debug.apk`. Développement local des six lots de la [feuille de route](ROADMAP.md). Les vérifications sur téléphone restent ouvertes. Aucun téléphone visible par ADB lors de la construction, aucune mise à jour installée. Les versions sur les deux appareils indiquées plus bas sont des repères historiques.
+
+## Changements et décisions de la 0.4
+
+- Vues Android natives Conduite et Diagnostic, réglages communs, même service de capture, mêmes commandes ELM, filtres, journaux GZIP, MQTT et SFTP. Conserver les préférences et les alias Keystore. Les réglages de jauge valides restent prioritaires sur le nouveau seuil orange par défaut de 3,00 V.
+- Autonomie sur la fenêtre continue disponible, limitée à 15 minutes. Un trou d’intégration, une rupture de liaison ou un recul d’odomètre réinitialise la fenêtre. La référence de 88,8 Ah et les 44 V restent des approximations. Aucun seuil constructeur.
+- Les douze groupes, huit températures et autres champs expérimentaux suivent les [notes BMS](../docs/ami-can-bms-2026-12-27.md). Expiration choisie de 30 s pour les pages lentes de 0x590, 2,5 s pour les autres mesures. Valider ces délais sur des enregistrements.
+- Empreinte serveur par scan local ou collage, confirmation avant remplacement, clé publique du téléphone par QR ou copie. La caméra est facultative.
+- [Stockage](README.md#stockage-du-téléphone) manuel et automatique. « Jamais » par défaut. Fin de trajet au champ `closed_at` ou à la date cohérente du bilan pour la 0.3. Un lot MQTT en attente bloque par précaution le retrait de tous les journaux. Les reçus SFTP seuls ne permettent aucune suppression. Le marqueur `cleanup.json` exclut une session partiellement nettoyée des nouveaux transferts. Une reprise exige le même serveur et une nouvelle vérification.
+- Le journal des événements et la relecture utilisateur restent réservés aux 0.5 et 0.6. Aucun firmware ESP32.
+
+## Vérifications et suite
+
+- APK debug 0.4.0 construite et signature vérifiée avec apksigner. Lint debug sans erreur, trois avertissements sur le portrait imposé (deux) et l’estimation de l’espace disponible.
+- 78 tests JVM distincts réussis sans omission (25 décodeur, 23 capture et 30 application, ces derniers en debug et release). Un même trajet synthétique a traversé la capture série simulée, la création des journaux, le transfert sur OpenSSH local, la publication sur Mosquitto local et le nettoyage après acquittement. Serveurs temporaires sur boucle locale et fichiers jetables uniquement.
+- Contrôles de l’inventaire et des bornes d’âge, de la modification locale à taille et date conservées, de la disparition ou corruption du TAR distant, du changement de destination, du réseau indisponible, du changement de règle avant retrait et de la reprise après retrait partiel.
+- 3 tests Robolectric réussis sous Android 14 simulé, format 320 × 568. Vérification des deux volets, de la place des mesures principales, d’une échelle enregistrée, du réglage « Jamais », du refus caméra, du collage, de l’annulation et du changement de type de clé. Lecture et génération des QR vérifiées sur images synthétiques.
+
+Voir les [commandes du guide](README.md#compilation). Les essais Robolectric séparés produisent des vues synthétiques dans `app/build/dashboard/`. La simulation ne mesure aucune propriété électrique du Vgate.
+
+1. Mise à jour du téléphone d’essai seulement avec la même signature, sans désinstaller. Vérifier filtres, seuils, clé publique, empreinte, archives, bilans et files existantes. Laisser MQTT désactivé sur le téléphone d’essai pour les IDX communs.
+2. Sur données jetables, vérifier les deux volets, l’affichage agrandi, les QR sur caméra réelle et le collage sans caméra. Tester l’ancien serveur et un changement d’hôte refusé. Suivre la [recette des six lots](ROADMAP.md#plan-de-réalisation-de-la-04).
+3. Vérifier sur banc isolé les interruptions Bluetooth, le verrouillage, A2DP, le retour au Wi-Fi, les redémarrages et le traitement réel par Domoticz avec des IDX dédiés sans automatisme. Tester le nettoyage manuel puis automatique avec des journaux de test et un serveur de test. Vérifier la désactivation avant exécution.
+4. La passivité électrique et le défaut STOP restent ouverts. Aucun essai routier ni émission CAN. Attendre la recette sur téléphone d’essai avant utilisation quotidienne.
+
+## Historique de la 0.3 au 22 décembre 2026
 
 **Téléphone d’essai en 0.3.0-dev, code 5. Téléphone quotidien en 0.2.2.**
 Les trois évolutions de la [v0.3](SPEC.md#8-préparation-de-la-v03) sont
@@ -62,9 +87,9 @@ commit ou push demande un accord explicite.
   réception par Domoticz restent à tester. Utiliser des IDX de test dédiés
   sur un environnement isolé sans automatismes.
 
-## Reprendre le développement
+## Recette historique de la 0.3
 
-1. Vérifier la [recette Android](README.md#recette-v030-dev-à-réaliser-sur-téléphone)
+1. Vérifier la [recette Android](README.md#recette-v040-à-réaliser-sur-téléphone)
    lorsque le matériel et le réseau de test sont disponibles.
 2. Vérifier les extrémités, les seuils et l’état indisponible de la jauge.
 3. Confirmer l’authentification par clé du téléphone, l’accès au serveur
@@ -72,11 +97,6 @@ commit ou push demande un accord explicite.
    Vérifier le retour au Wi-Fi et le transfert interrompu sur téléphone.
    L’utilisateur a confirmé le 26 décembre avoir récupéré les archives TAR
    du téléphone quotidien par SFTP.
-
-Pour la prochaine version uniquement, voir [les demandes de la section 9](SPEC.md#9-prochaine-version)
-sur le nettoyage manuel des trajets archivés et l’échange simplifié de
-l’empreinte serveur et de la clé publique du téléphone. Rien à implémenter
-dans la version en cours.
 
 Le téléphone quotidien est le seul destiné à publier vers les IDX communs.
 Laisser MQTT désactivé sur le téléphone d’essai. Les deux doivent pouvoir

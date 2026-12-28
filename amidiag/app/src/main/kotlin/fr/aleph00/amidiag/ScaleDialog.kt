@@ -46,7 +46,7 @@ internal fun Activity.showScaleDialog(initial: CellScale, save: (CellScale) -> U
         field
     }
     val error = TextView(this).apply {
-        text = "Deux décimales maximum. Respecter l’ordre minimum < rouge < orange < maximum."
+        setText(R.string.scale_rule)
         setTextColor(Zone.RED.color)
     }
     form.addView(error)
@@ -65,7 +65,7 @@ internal fun Activity.showScaleDialog(initial: CellScale, save: (CellScale) -> U
         .show()
     dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { fill(CellScale()) }
     fun showPreview(scale: CellScale, value: Int) {
-        caption.text = "Aperçu fictif · ${volts(value)} V"
+        caption.text = getString(R.string.scale_preview, volts(value))
         caption.setTextColor(scale.zone(value).color)
         preview.update(scale, value)
     }
@@ -83,7 +83,7 @@ internal fun Activity.showScaleDialog(initial: CellScale, save: (CellScale) -> U
         slider.isEnabled = scale != null
         thresholds.text = scale?.let { "Rouge < ${volts(it.red)} V   ·   Orange < ${volts(it.orange)} V" }.orEmpty()
         if (scale == null) {
-            caption.text = "Aperçu indisponible"
+            caption.setText(R.string.scale_unavailable)
             caption.setTextColor(muted)
             preview.update(initial, null)
         } else {

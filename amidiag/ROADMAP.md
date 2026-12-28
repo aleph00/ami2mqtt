@@ -2,7 +2,7 @@
 
 [Spécification § 9](SPEC.md#9-prochaine-version) · [Maquette HTML](AmiDiag_HMI_Stockage.html) · [État de départ](REPRISE.md) · [Décodage BMS](../docs/ami-can-bms-2026-12-27.md)
 
-**À développer.** Le périmètre et la maquette ont été validés. L’ordre des lots et les détails de mise en œuvre ci-dessous sont proposés à Codex. Valider chaque lot séparément sur le téléphone d’essai avant déploiement quotidien.
+**0.4.0 implémentée localement · recette sur appareil à faire.** Voir le [compte rendu](REPRISE.md). Le périmètre et la maquette ont été validés. L’ordre des lots et les détails de mise en œuvre ci-dessous sont proposés à Codex. Valider chaque lot séparément sur le téléphone d’essai avant déploiement quotidien.
 
 Télécharger le HTML brut et l’ouvrir localement. Choisir un extrait, basculer entre les volets, ouvrir la roue dentée. Les instantanés illustrent les écrans. Les clés sont des exemples à ne jamais installer. Caméra, réseau, stockage et persistance sont simulés. Le sélecteur d’extraits est réservé aux essais. Reprendre le comportement dans les vues Android existantes. Ne pas embarquer le HTML ni ses valeurs fictives dans l’APK.
 

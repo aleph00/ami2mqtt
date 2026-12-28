@@ -30,6 +30,47 @@ private class Fixture(override val input: InputStream) : SerialLink {
 class CaptureTest {
     private val dir = Files.createTempDirectory("ami-capture").toFile()
     @AfterTest fun clean() { dir.deleteRecursively() }
+    @Test fun liveBatterySnapshotsOnPassiveStream() {
+        val frames = listOf(
+            FRAME,
+            "5C0 B6 C3 59 A3 90 28 11 1C",
+            "5C0 38 31 55 57 A0 BA AC 55",
+            "591 69 00 08 01 00 00 00 00",
+            "593 0D 01 30 B0 04 50 20 00",
+            "580 0A 00 A0 0F 00 32 00 00"
+        )
+        val writer = PipedOutputStream()
+        val pipe = PipedInputStream(writer)
+        val blocked = CountDownLatch(1)
+        val link = Fixture(object : FilterInputStream(pipe) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (available() == 0) blocked.countDown()
+                return super.read(b, off, len)
+            }
+            override fun close() { writer.close(); super.close() }
+        })
+        writer.write((ready + frames.joinToString("\r", postfix = "\r")).toByteArray())
+        val capture = Capture(dir, CanFilter.EXPERIMENTAL, System::nanoTime, { link })
+        val worker = thread(isDaemon = true) { capture.run() }
+        try {
+            assertTrue(blocked.await(4, TimeUnit.SECONDS))
+            val data = assertNotNull(capture.state.data)
+            assertEquals(269, data.pair?.low)
+            assertEquals(12, data.pair?.lowGroup)
+            assertEquals(105, data.limits?.value?.raw)
+            assertEquals(5972, data.battery.probes[1]?.raw)
+            assertEquals(2.7615, data.battery.cells[11]!!.volts, 0.0001)
+            assertTrue(data.traction!!.value.dischargePowerW < 0)
+            assertNotNull(data.trip)
+            assertEquals(INIT + "ATCRA5XX\rATMA\r", link.sent())
+        } finally {
+            capture.stop()
+            worker.join(3000)
+        }
+        assertNull(capture.state.data)
+        val raw = dir.rawLines()
+        assertTrue(frames.all { line -> raw.any { it.endsWith(line) } })
+    }
 
     private fun monitor(link: Fixture, filter: CanFilter = CanFilter.STANDARD, receive: (String) -> Unit = {}) {
         ElmMonitor(link.input, link.output, {}, {}).run(filter) {

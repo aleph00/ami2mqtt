@@ -25,7 +25,7 @@ internal data class ArchiveConfig(
             it.matches(Regex("[A-Za-z0-9._ -]+")) && it != "." && it != ".."
         }) { "Indiquer un dossier absolu existant, par exemple /archives/ami." }
         require(device.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) { "Nom du téléphone invalide." }
-        require(fingerprint.matches(Regex("SHA256:[A-Za-z0-9+/]{43}"))) { "Empreinte SSH SHA256 attendue." }
+        require(validPin(fingerprint)) { "Empreinte SSH SHA256 attendue." }
     }
 
     val destination get() = sha256().digest(listOf(ip, port, user, directory, device, fingerprint)

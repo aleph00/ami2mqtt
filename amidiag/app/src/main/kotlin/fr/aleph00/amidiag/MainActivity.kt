@@ -1,13 +1,11 @@
 package fr.aleph00.amidiag
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
-import android.content.res.ColorStateList
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
@@ -15,25 +13,22 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.ScrollView
-import android.widget.TextView
-import fr.aleph00.amidiag.capture.LiveData
+import android.widget.*
+import fr.aleph00.amidiag.capture.CaptureState
 import fr.aleph00.amidiag.capture.CanFilter
-import fr.aleph00.amidiag.dashboard.CellScale
-import fr.aleph00.amidiag.dashboard.CellStatus
-import fr.aleph00.amidiag.dashboard.Zone
-import fr.aleph00.amidiag.dashboard.cellReading
+import fr.aleph00.amidiag.dashboard.*
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal fun Activity.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+internal fun android.content.Context.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+internal fun Double.fmt(n: Int = 1) = "%.${n}f".format(Locale.FRANCE, this)
 
 class MainActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("dashboard", MODE_PRIVATE) }
     private var scale = CellScale()
+    private var range = RangeSettings()
+    private var configureOnly = false
     private val sync by lazy { SyncStore(this) }
     private val archives by lazy { ArchiveStore(this) }
     private lateinit var syncStatus: TextView
@@ -45,115 +40,202 @@ class MainActivity : Activity() {
     private lateinit var voltage: TextView
     private lateinit var reason: TextView
     private lateinit var limits: TextView
-    private lateinit var minimum: TextView
-    private lateinit var maximum: TextView
     private lateinit var soc: TextView
-    private lateinit var charge: ProgressBar
-    private lateinit var current: TextView
-    private lateinit var pack: TextView
-    private lateinit var speed: TextView
-    private lateinit var odometer: TextView
+    private lateinit var estimate: TextView
+    private lateinit var reserve: TextView
+    private lateinit var detail: TextView
+    private lateinit var powerBar: PowerBar
+    private lateinit var diagnostic: Diagnostic
+    private var second = false
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("second", second)
+        outState.putBoolean("configure", configureOnly)
+        super.onSaveInstanceState(outState)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scale = preferences.getString("scale", null)?.let { CellScale.parse(it.split('|')) } ?: CellScale()
+        range = RangeSettings(preferences.getFloat("ah", 88.8f).toString().toDouble(), preferences.getInt("reserve", 10))
+        configureOnly = savedInstanceState?.getBoolean("configure") == true
+        val page = column()
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(0xFF09121C.toInt())
+            setBackgroundColor(0xFF091319.toInt())
             setOnApplyWindowInsetsListener { view, insets ->
                 val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
                 insets
             }
+            addView(page)
         }
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(24))
+        page.setPadding(dp(16), dp(6), dp(16), dp(22))
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        page.addView(header)
+        val drive = column()
+        diagnostic = Diagnostic(this)
+        val driving = header.action("Conduite")
+        val battery = header.action("Diagnostic")
+        header.action("⚙", false).apply {
+            textSize = 25f
+            contentDescription = "Réglages"
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+            setPadding(0,0,0,0)
+            setOnClickListener { settings() }
         }
-        scroll.addView(page)
-        with(page) {
-            row {
-                label(this@MainActivity.title.toString(), 22, bright).expand()
-                addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
-                    text = "MQTT"
-                    setTextColor(accent)
-                    setOnClickListener { startActivity(Intent(context, MqttSettings::class.java)) }
-                })
-                addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
-                    text = "Jauge"
-                    isAllCaps = false
-                    setTextColor(accent)
-                    setOnClickListener {
-                        showScaleDialog(scale) { updated ->
-                            scale = updated
-                            preferences.edit().putString("scale", updated.fields().joinToString("|")).apply()
-                            refresh()
-                        }
-                    }
-                })
+        fun show(diag: Boolean) {
+            second = diag
+            drive.visibility = if (diag) View.GONE else View.VISIBLE
+            diagnostic.visibility = if (diag) View.VISIBLE else View.GONE
+            for (tab in listOf(driving, battery)) {
+                tab.isSelected = (tab == battery) == diag
+                tab.setTextColor(if (tab.isSelected) accent else muted)
+                tab.setBackgroundColor(if (tab.isSelected) 0xFF193338.toInt() else 0)
             }
-            status = label("", 14)
-            record = Button(context).apply {
-                isAllCaps = false
-                setOnClickListener {
-                    if (BluetoothCapture.running) BluetoothCapture.session?.stop() else selectDevice()
-                }
-            }
-            addView(record, MATCH_PARENT, WRAP_CONTENT)
-            card {
-                label("Minimum indisponible", 14).gravity = Gravity.CENTER
-                label("Tension cellule candidate (non validée)", 17, bright).gravity = Gravity.CENTER
-                voltage = label("", 56, bright).apply {
-                    gravity = Gravity.CENTER
-                    setAutoSizeTextTypeUniformWithConfiguration(22, 56, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-                    height = dp(88)
-                }
-                reason = label("", 14).apply { gravity = Gravity.CENTER }
-                bar = VoltageBar(context)
-                addView(bar, MATCH_PARENT, dp(56))
-                row {
-                    minimum = label("", 13).apply { expand() }
-                    maximum = label("", 13)
-                }
-                limits = label("", 14).apply { gravity = Gravity.CENTER }
-                row {
-                    label("Batterie · SoC", 16, bright).expand()
-                    soc = label("", 22, bright)
-                }
-                charge = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-                    max = 100
-                    progressTintList = ColorStateList.valueOf(accent)
-                    progressBackgroundTintList = ColorStateList.valueOf(track)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }
-                addView(charge, MATCH_PARENT, dp(12))
-            }
-            card {
-                row {
-                    current = metric("Courant")
-                    pack = metric("Tension pack")
-                }
-                row {
-                    speed = metric("Vitesse")
-                    odometer = metric("Odomètre")
-                }
-            }
-            syncStatus = label("", 14)
-            addView(Button(context).apply {
-                setText(R.string.archive_settings)
-                isAllCaps = false
-                setOnClickListener { startActivity(Intent(context, ArchiveSettings::class.java)) }
-            }, MATCH_PARENT, WRAP_CONTENT)
-            recapButton = Button(context).apply {
-                text = "Dernier trajet"
-                isAllCaps = false
-                setOnClickListener { showRecap() }
-            }
-            addView(recapButton, MATCH_PARENT, WRAP_CONTENT)
+            scroll.scrollTo(0,0)
+            refresh()
         }
+        driving.setOnClickListener { show(false) }
+        battery.setOnClickListener { show(true) }
+        status = page.label("", 13)
+        page.addView(drive)
+        page.addView(diagnostic)
+        with(drive) {
+            label("Tension minimale · Vmin candidate", 16).gravity = Gravity.CENTER
+            voltage = label("", 78, bright).apply {
+                setAutoSizeTextTypeUniformWithConfiguration(24, 84, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                maxLines = 1
+                height = dp(if (resources.configuration.screenHeightDp < 600) 88 else 114)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+            }
+            bar = VoltageBar(context)
+            addView(bar, MATCH_PARENT, dp(56))
+            limits = label("", 13).apply { gravity = Gravity.CENTER }
+            reason = label("", 16).apply { gravity = Gravity.CENTER }
+            val row = LinearLayout(context)
+            addView(row)
+            fun metric(name: String): LinearLayout = column().also {
+                row.addView(it, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                it.label(name, 15)
+            }
+            with(metric("Batterie")) {
+                soc = label("", 34, bright)
+                label("SoC du BMS", 13)
+            }
+            with(metric("Autonomie estimée")) {
+                estimate = label("", 34, bright)
+                reserve = label("", 13)
+            }
+            detail = label("", 21, accent).apply { gravity = Gravity.CENTER; minHeight = dp(44) }
+            powerBar = PowerBar(context)
+            addView(powerBar, MATCH_PARENT, dp(16))
+        }
+        record = page.action("", false).apply {
+            setOnClickListener {
+                configureOnly = false
+                if (BluetoothCapture.running) BluetoothCapture.session?.stop() else selectDevice()
+            }
+        }
+        syncStatus = page.label("", 13)
+        recapButton = page.action("Dernier trajet", false).apply { setOnClickListener { showRecap() } }
         setContentView(scroll)
         if (sync.enabled && !BluetoothCapture.running) scheduleSync()
         if (archives.enabled && !BluetoothCapture.running) scheduleArchive()
-        refresh()
+        show(savedInstanceState?.getBoolean("second") == true)
+    }
+
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun LinearLayout.label(value: String, size: Int, color: Int = muted) =
+        TextView(context).also {
+            it.text = value
+            it.textSize = size.toFloat()
+            it.setTextColor(color)
+            it.setPadding(0, dp(3), 0, dp(3))
+            addView(it, MATCH_PARENT, WRAP_CONTENT)
+        }
+
+    private fun LinearLayout.action(title: String, tab: Boolean = true) =
+        Button(context, null, android.R.attr.borderlessButtonStyle).also {
+            it.text = title
+            it.isAllCaps = false
+            it.setTextColor(accent)
+            it.setPadding(dp(4), 0, dp(4), 0)
+            it.setBackgroundColor(0xFF172932.toInt())
+            addView(it, LinearLayout.LayoutParams(if (tab) 0 else MATCH_PARENT, WRAP_CONTENT, if (tab) 1f else 0f))
+        }
+
+    private fun settings() {
+        val form = column().apply { setBackgroundColor(0xFF091319.toInt()); setPadding(dp(12), dp(6), dp(12), dp(6)) }
+        fun section(name: String, content: LinearLayout.() -> Unit) {
+            val head = form.action("›   $name", false).apply { gravity = Gravity.CENTER_VERTICAL }
+            val body = column().apply { content(); visibility = View.GONE }
+            form.addView(body)
+            head.setOnClickListener {
+                val expand = body.visibility == View.GONE
+                body.visibility = if (expand) View.VISIBLE else View.GONE
+                head.text = getString(R.string.section_toggle, if (expand) "⌄" else "›", name)
+            }
+        }
+        section("Affichage et jauge") {
+            action("Échelle et aperçu", false).setOnClickListener {
+                showScaleDialog(scale) { updated ->
+                    scale = updated
+                    preferences.edit().putString("scale", updated.fields().joinToString("|")).apply()
+                    refresh()
+                }
+            }
+            action("Information secondaire", false).setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("Complément de conduite")
+                    .setSingleChoiceItems(arrayOf("Puissance", "Températures", "Aucun"),
+                        preferences.getInt("extra", 0)) { dialog, index ->
+                        preferences.edit().putInt("extra", index).apply()
+                        dialog.dismiss()
+                        refresh()
+                    }.show()
+            }
+        }
+        section("Autonomie") {
+            label("Énergie nette sur 15 min maximum · 44 V approximatifs. Estimation sans prédiction de coupure.", 14)
+            fun input(name: String, value: String): EditText {
+                val caption = label(name, 14)
+                return EditText(context).also {
+                    it.id = View.generateViewId()
+                    caption.labelFor = it.id
+                    it.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789,.")
+                    it.setText(value)
+                    addView(it)
+                }
+            }
+            val ah = input("Capacité de référence · 1 à 200 Ah", range.capacityAh.fmt())
+            val pct = input("Réserve · 0 à 50 %", range.reserve.toString())
+            action("Enregistrer", false).setOnClickListener {
+                val capacity = ah.text.toString().replace(',', '.')
+                val limit = pct.text.toString().toIntOrNull()
+                if (!Regex("""\d{1,3}(\.\d)?""").matches(capacity) || capacity.toDouble() !in 1.0..200.0)
+                    ah.error = "De 1 à 200 Ah, une décimale"
+                else if (limit == null || limit !in 0..50) pct.error = "Entier de 0 à 50"
+                else {
+                    range = RangeSettings(capacity.toDouble(), limit)
+                    preferences.edit().putFloat("ah", range.capacityAh.toFloat()).putInt("reserve", limit).apply()
+                    Toast.makeText(context, "Autonomie enregistrée", Toast.LENGTH_SHORT).show()
+                    refresh()
+                }
+            }
+        }
+        section("Bluetooth et capture") {
+            label("Filtre 58X sans Vmin · 5XX expérimental. Les modifications s’appliquent à la prochaine session.", 14)
+            action("Choisir l’appareil et le filtre", false).setOnClickListener { configureOnly = true; selectDevice() }
+        }
+        fun destination(name: String, type: Class<*>) = section(name) {
+            action("Ouvrir · $name", false).setOnClickListener { startActivity(Intent(context, type)) }
+        }
+        destination("MQTT et Domoticz", MqttSettings::class.java)
+        destination(getString(R.string.archive_settings), ArchiveSettings::class.java)
+        destination("Stockage du téléphone", StorageSettings::class.java)
+        AlertDialog.Builder(this).setTitle("Réglages").setView(ScrollView(this).apply { addView(form) })
+            .setPositiveButton("Fermer", null).show()
     }
 
     private fun selectDevice() {
@@ -165,7 +247,7 @@ class MainActivity : Activity() {
             !preferences.getBoolean("askedNotification", false)) {
             preferences.edit().putBoolean("askedNotification", true).apply()
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 32)
-        } else BluetoothCapture.choose(this) { notice = it }
+        } else BluetoothCapture.choose(this, configureOnly) { notice = it }
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
@@ -195,18 +277,12 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
-    private var lastState: fr.aleph00.amidiag.capture.CaptureState? = null
-    private var lastNotice: String? = null
-    private var lastScale: CellScale? = null
-
     private fun showRecap() {
         val text = sync.recap ?: return
         preferences.edit().putString("seen", sync.session).apply()
         AlertDialog.Builder(this).setTitle("Bilan du trajet")
             .setMessage("$text\n\n${sync.status}").setPositiveButton("Fermer", null).show()
     }
-
-    private var lastRunning = false
 
     private fun refresh() {
         val info = "Brut et CSV · GZIP local · ${sync.status}\nSFTP · ${archives.status}"
@@ -217,90 +293,58 @@ class MainActivity : Activity() {
         if (BluetoothCapture.running) notice = null
         BluetoothCapture.failure?.let { notice = it }
         val capture = BluetoothCapture.session
-        val state = capture?.state
-        if (state?.data == null && state === lastState && lastNotice == notice && lastScale == scale && lastRunning == BluetoothCapture.running) return
-        lastRunning = BluetoothCapture.running
-        lastState = state
-        lastNotice = notice
-        lastScale = scale
-        record.text = if (BluetoothCapture.running) "Arrêter la capture" else "Choisir le Vgate et enregistrer"
+        render(capture?.state, capture?.filter == CanFilter.STANDARD, BluetoothCapture.running)
+    }
+
+    internal fun render(state: CaptureState?, filter58X: Boolean, running: Boolean) {
+        record.text = if (running) "Arrêter la capture" else "Choisir le Vgate et enregistrer"
         val age = state?.data?.lastFrameNs?.let {
             " · %.1f s".format(Locale.FRANCE, (SystemClock.elapsedRealtimeNanos() - it) / 1e9)
         }.orEmpty()
         status.text = notice ?: if (state == null) "Vgate déconnecté · Acquisition inactive"
             else "${state.message}$age · ${state.errors} erreur(s) · ${state.invalidLines} rejet(s)"
-        render(state?.data, capture?.filter == CanFilter.STANDARD)
-    }
-
-    private fun render(session: LiveData?, filter58X: Boolean) {
+        val session = state?.data
         val now = SystemClock.elapsedRealtimeNanos()
+        if (second) return diagnostic.display(session, now, filter58X)
         val cell = cellReading(session?.cell, now, session != null, filter58X)
         val raw = cell.raw
         bar.update(scale, raw)
-        minimum.text = "${volts(scale.min)} V"
-        maximum.text = "${volts(scale.max)} V"
+        limits.text = getString(R.string.scale_values, volts(scale.min), volts(scale.red), volts(scale.orange), volts(scale.max))
         voltage.text = raw?.let { "${volts(it)} V" } ?: "— V"
-        voltage.setTextColor(raw?.let { scale.zone(it).color } ?: muted)
+        val tone = raw?.let { scale.zone(it).color } ?: muted
+        voltage.setTextColor(tone)
+        reason.setTextColor(tone)
         reason.text = when (cell.status) {
             CellStatus.DISCONNECTED -> "Aucune connexion au Vgate"
             CellStatus.EXCLUDED_58X -> "Le filtre 58X exclut la trame 0x593"
             CellStatus.WAITING -> "En attente de la trame 0x593"
             CellStatus.STALE -> "Mesure périmée"
-            CellStatus.CURRENT -> "0x593 · " + when (scale.zone(requireNotNull(raw))) {
+            CellStatus.CURRENT -> (session?.pair?.let { "Groupe ${it.lowGroup} · " } ?: "0x593 · ") + when (scale.zone(requireNotNull(raw))) {
                 Zone.RED -> "Zone rouge"
                 Zone.ORANGE -> "Zone orange"
-                Zone.NEUTRAL -> "Zone neutre"
+                Zone.NEUTRAL -> "Zone verte"
             }
         }
-        limits.text = "Rouge < ${volts(scale.red)} V   ·   Orange < ${volts(scale.orange)} V"
         val traction = session?.traction?.freshAt(now)
-        val motion = session?.motion?.freshAt(now)
-        soc.text = "${traction?.socPct ?: "—"} %"
-        charge.progress = traction?.socPct ?: 0
-        charge.visibility = if (traction == null) View.INVISIBLE else View.VISIBLE
-        current.text = traction?.let { "%+.1f A".format(Locale.FRANCE, it.dischargeCurrentA) } ?: "— A"
-        pack.text = traction?.let { "%.2f V".format(Locale.FRANCE, it.voltageV) } ?: "— V"
-        speed.text = "${motion?.speedKmh ?: "—"} km/h"
-        odometer.text = motion?.let { "%,.1f km".format(Locale.FRANCE, it.odometerKm) } ?: "— km"
-    }
-
-    private fun View.expand() {
-        layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
-    }
-
-    private fun LinearLayout.label(value: String, size: Int, color: Int = muted) =
-        TextView(context).also {
-            it.text = value
-            it.textSize = size.toFloat()
-            it.setTextColor(color)
-            it.setPadding(0, dp(4), 0, dp(4))
-            addView(it)
-        }
-
-    private fun LinearLayout.row(content: LinearLayout.() -> Unit) {
-        addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            content()
-        }, MATCH_PARENT, WRAP_CONTENT)
-    }
-
-    private fun LinearLayout.metric(name: String): TextView {
-        val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        addView(column)
-        column.expand()
-        column.label(name, 14)
-        return column.label("", 20, bright)
-    }
-
-    private fun LinearLayout.card(content: LinearLayout.() -> Unit) {
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = GradientDrawable().apply {
-                setColor(0xFF152331.toInt())
-                cornerRadius = dp(20).toFloat()
+        soc.text = getString(R.string.soc_value, traction?.socPct ?: "—")
+        val rate = session?.whPerKm?.takeIf { session.motion?.freshAt(now) != null }
+        val km = range.km(traction?.socPct, rate)
+        estimate.text = getString(R.string.km_value, km ?: "—")
+        reserve.text = if (traction != null && km == null) "Calcul en cours" else "Réserve ${range.reserve} %"
+        val power = traction?.dischargePowerW
+        val extra = preferences.getInt("extra", 0)
+        powerBar.visibility = if (extra == 0) View.VISIBLE else View.GONE
+        powerBar.watts = power
+        detail.visibility = if (extra == 2) View.GONE else View.VISIBLE
+        detail.text = when (extra) {
+            0 -> when {
+                power == null -> "Puissance  — kW"
+                power < 0 -> "↙ Récupération   ${(abs(power) / 1000).fmt()} kW"
+                power > 0 -> "↗ Traction   ${(power / 1000).fmt()} kW"
+                else -> "Puissance   0,0 kW"
             }
-            content()
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) })
+            1 -> session?.temperatureText(now) ?: "Températures  — °C"
+            else -> ""
+        }
     }
 }

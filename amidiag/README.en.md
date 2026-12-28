@@ -1,8 +1,27 @@
-# AmiDiag 0.3.0-dev · offline trip recording and summaries
+# AmiDiag 0.4.0 · offline trip recording and summaries
 
 [Version française](README.md) · [English home](../README.en.md)
 
-**Planned Android changes · 28 December 2026** — [Roadmap and acceptance tests in French](ROADMAP.md) · [Portrait mockup](AmiDiag_HMI_Stockage.html). The next version will add driving and diagnostic views, SFTP key exchange by QR or clipboard and manual cleanup. Automatic cleanup will default to Never. The instructions below describe the current build.
+**Test build · 28 December 2026** — [Acceptance plan](ROADMAP.md) · [Reference mockup](AmiDiag_HMI_Stockage.html) · [Test status](REPRISE.md). Upgrade in place using the same signing key. Automatic cleanup defaults to Never on upgrade.
+
+## Portrait dashboard
+
+**Conduite** (driving) opens first. The gauge displays candidate Vmin from 0x593 above SOC and estimated range. In **⚙ → Affichage et jauge**, choose instantaneous power, minimum and maximum temperatures or no extra reading. Positive current means discharge. Recovery indicates measured energy flow back into the battery.
+
+In **⚙ → Autonomie**, adjust reserve (10% by default) and reference capacity (88.8 Ah). The estimate uses net Wh between odometer readings over up to 15 minutes within the current session. A gap in energy or distance, odometer rollback or disconnection restarts the window. Divide « Ah × 44 V × (SOC − reserve) / 100 » by net Wh/km and round down to whole km. At or below reserve a valid SOC suffices to show 0 km. Otherwise the estimate needs positive distance and positive net consumption. Both 44 V and capacity are approximations. The estimate excludes candidate SOH and cannot predict a shutdown under load.
+
+**Diagnostic** displays 12 cell groups. Tap a bar to check its voltage and age. The six 0x5C0 pairs arrive in sequence. Both extremes and their difference come from a single consistent 0x593 frame. Eight 0x5C0 temperatures use the [experimental calibration](../docs/ami-5c0-temperature.csv) without extrapolation. Temperature extremes from 0x594 are separate. Instantaneous observations expire after 2.5 seconds and slow 0x590 pages after 30 seconds. Disconnection invalidates all readings. DCL/CCL, SOH, counters and the full charge date remain [experimental](../docs/ami-can-bms-2026-12-27.en.md). No fault codes are inferred.
+
+The gear opens six settings sections from either view. **Bluetooth et capture** selects the adapter and filter for the next session. Switching views or opening settings preserves capture. Filter 58X excludes 59X and 5C0. Filters never switch automatically.
+
+## Phone storage
+
+- **Manual** — open **⚙ → Stockage du téléphone**, select an age filter, pin trips to protect and select eligible trips individually or together. Review the volume and confirm. Stay on the approved Wi-Fi until completion. The manual filter works independently of automatic cleanup.
+- **Automatic** — « Jamais » (Never) by default. Choose strictly more than 7, 15, 30, 60 or 90 days since trip closure. For older trips the app uses the summary file timestamp when consistent. The estimated volume applies at the next SFTP sync. Enabling cleanup may start a sync immediately. Never cancels pending automatic removals.
+- **Shared protections** — only GZIP files from closed sessions without errors, rejected lines, gaps or partial files qualify. Capture blocks cleanup. An outstanding MQTT batch protects all trips because historical aggregates omit the full list of contributors. Disabled MQTT without pending publications allows cleanup. SFTP must be enabled and reachable.
+- **Checks** — eligibility is provisional. The app checks local files and the manifest and reads back the final TAR on the configured destination to verify its SHA-256. A mismatch prevents deletion. The summary, receipt, manifest, MQTT data, cleanup.json record and remote archive remain. If interrupted, retry with the same settings to recheck the remaining files. Cleanup never triggers an incomplete re-upload.
+
+## Android and JVM modules
 
 Open this directory in Android Studio. The `:app` module contains the Android views and Bluetooth Classic transport. You can test both JVM modules without Android or a vehicle. `:capture` handles serial sessions, the ELM protocol and compressed raw and CSV logs. `:decoder` handles telemetry and the gauge.
 
@@ -52,7 +71,7 @@ Version 0.2 published to `domoticz`. Values acknowledged there remain marked as 
 
 ### Buffering and recovery
 
-Version 0.3.0-dev combines offline trips into a batch, even across several days. The phone still displays individual trip summaries and keeps separate GZIP files for each trip.
+Version 0.4.0 combines offline trips into a batch, even across several days. The phone still displays individual trip summaries and keeps separate GZIP files for each trip.
 
 Pending v0.2.2 readings for configured IDX values are sent first with their original timestamps. They remain separate from the first batch because the old buffer did not store individual trip summaries.
 
@@ -81,7 +100,7 @@ Eclipse Paho Java 1.2.5 publishes using MQTT 3.1.1 at QoS 1 without retention on
 
 The five experimental IDX fields are optional. For 0x593 the proposed zero-based layout is minimum in centivolts from LE B0–1, group from B2 shifted right two bits, maximum from LE B3–4 shifted right two bits, group from B5 shifted right four bits. Each batch extreme retains its own group and timestamp. The maximum spread in mV comes from a single consistent pair. Manufacturer validation is unavailable. These readings are not diagnostic conclusions.
 
-### v0.3.0-dev phone acceptance checks
+### v0.4.0 phone acceptance checks
 
 - Install over the previous version signed with the same key without uninstalling it: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 - Check the turquoise Ami launcher icon and monochrome capture notification icon.
@@ -91,17 +110,19 @@ The five experimental IDX fields are optional. For 0x593 the proposed zero-based
 
 ## SFTP archiving
 
-**Disabled by default.** Open **Archivage SFTP** (SFTP archiving) below the dashboard. Each phone has its own encrypted settings, subdirectory and transfer job. MQTT can remain disabled. Enabling archiving includes older sessions still on the phone.
+**Disabled by default.** Open **Archivage SFTP** (SFTP archiving) under the gear icon. Each phone has its own encrypted settings, subdirectory and transfer job. MQTT can remain disabled. Enabling archiving includes older sessions still on the phone.
 
 1. Prepare an SFTP account and an existing parent directory on the Linux server. The account must be able to create a subdirectory, read and write archives, create hard links and remove temporary files. Check that the server supports [hardlink@openssh.com](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL).
-2. On each phone, select **Afficher et copier ma clé publique** (show and copy my public key). Add the public key line to the account’s `authorized_keys` file. The phone generates a 3072-bit RSA private key in the [Android Keystore](https://developer.android.com/privacy-and-security/keystore). Authentication uses RSA with SHA-2. No SSH password is needed.
+2. On each phone, select **Afficher le QR et ma clé publique** (show QR and public key). Add the public key line to the account’s `authorized_keys` file. The phone generates a 3072-bit RSA private key in the [Android Keystore](https://developer.android.com/privacy-and-security/keystore). Authentication uses RSA with SHA-2. No SSH password is needed.
 3. On the trusted server, run `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub` for ECDSA P-256 or `ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub` for RSA. Copy the `SHA256:…` fingerprint and select the matching key type. A host key mismatch blocks the connection.
 4. Enter the exact SSID, private IPv4 address, port, account and absolute parent directory path as seen over SFTP. Give each phone a different subdirectory. Allow background SSID access as for MQTT. Enable archiving and save. With no trips, the job checks directory access. The first transfer tests permission to write and finalise the archive.
 5. Check the status. In an empty directory on the server, extract an archive with `tar -xf /chemin/vers/archive.tar` and run `sha256sum -c SHA256SUMS`. Test interruption, resumption and a file conflict with sample data before daily use.
 
 Each trip produces one `YYYY-MM-DD-ami-<epoch_ms>-<UUID>.tar` file containing the original GZIP files, any `.part` segments, `bilan.json` and `SHA256SUMS`. The summary reports `closed` for a completed session with a summary, `interrupted` for incomplete segments and `unconfirmed` if closure is unknown. The phone needs temporary space for one TAR file at a time.
 
-The job waits for the allowed Wi-Fi network and for capture to end. Before resuming, it checks the existing prefix of the `.tar.part` file. It then reads the uploaded file back to compare SHA-256 hashes. A hard link creates the final name without overwriting a competing file. Only the temporary name is removed. The job verifies the final file before writing a local `sftp.json` receipt. A different file is left intact and triggers a conflict. Receipts prevent repeated uploads to the same destination. They cannot detect subsequent deletion on the server. **Local logs are never purged by the archiver.**
+The job waits for the allowed Wi-Fi network and for capture to end. Before resuming, it checks the existing prefix of the `.tar.part` file. It then reads the uploaded file back to compare SHA-256 hashes. A hard link creates the final name without overwriting a competing file. Only the temporary name is removed. The job verifies the final file before writing a local `sftp.json` receipt. A different file is left intact and triggers a conflict. Receipts prevent repeated uploads to the same destination. They cannot detect subsequent deletion on the server. [Optional local cleanup](#phone-storage) rechecks the server.
+
+Choose the host key type, then **Scanner le QR du serveur** to scan the exact OpenSSH SHA256 field or **Coller et examiner l’empreinte** to paste it. Check the full fingerprint against a trusted server and confirm before saving. Pasting remains available if camera access is denied. Scan the phone’s public key QR on a PC or use **Copier la clé publique**. Camera frames are processed locally. [ZXing Core 3.5.3](app/src/main/assets/ZXing-LICENSE.txt) is bundled under Apache 2.0.
 
 The client uses [JSch 2.28.9](https://github.com/mwiede/jsch/releases/tag/jsch-2.28.9). Its [BSD licence](app/src/main/assets/JSch-LICENSE.txt) is bundled in the APK.
 
@@ -109,7 +130,7 @@ The client uses [JSch 2.28.9](https://github.com/mwiede/jsch/releases/tag/jsch-2
 
 - **TCP connection refused or timed out.** Check the address, port and connectivity from the allowed Wi-Fi network.
 - **Host key mismatch.** Verify the server’s identity and fingerprint through a trusted source before changing the setting.
-- **SSH authentication rejected.** Find the phone’s fingerprint under **Afficher et copier ma clé publique**. On the server, as the SFTP user configured in AmiDiag, compare it with the output of [`ssh-keygen -lf ~/.ssh/authorized_keys`](https://man.openbsd.org/ssh-keygen). Check that the key occupies one line. Verify ownership and permissions on the home directory, `.ssh` and the [key file](https://man.openbsd.org/sshd#AUTHORIZED_KEYS_FILE_FORMAT). Never substitute the phone’s fingerprint for the server’s.
+- **SSH authentication rejected.** Find the phone’s fingerprint under **Afficher le QR et ma clé publique**. On the server, as the SFTP user configured in AmiDiag, compare it with the output of [`ssh-keygen -lf ~/.ssh/authorized_keys`](https://man.openbsd.org/ssh-keygen). Check that the key occupies one line. Verify ownership and permissions on the home directory, `.ssh` and the [key file](https://man.openbsd.org/sshd#AUTHORIZED_KEYS_FILE_FORMAT). Never substitute the phone’s fingerprint for the server’s.
 - **SSH connects but SFTP fails.** Check the SFTP subsystem, the path visible to the account and its permissions.
 
 After correcting server settings, tap **Réessayer avec les réglages enregistrés** (retry with saved settings). After editing the form, select **Enregistrer** (save).
@@ -118,11 +139,11 @@ After correcting server settings, tap **Réessayer avec les réglages enregistr�
 
 Outside capture the main screen stays disconnected. A grey gauge and “— V” indicate no reading. SOC appears below. The gauge is designed to show the explicitly labelled **candidate** 0x593 voltage. It cannot guarantee the instantaneous minimum.
 
-On the dashboard and in the preview, two white pointers with dark outlines bracket the reading on a 56 dp tall gauge. Threshold values appear below the bar. The marker disappears when the reading goes stale.
+On the dashboard and in the preview, two white pointers with dark outlines bracket the reading on a 56 dp tall gauge. Threshold values appear below the bar. Upgrading preserves the saved scale. The marker disappears when the reading goes stale.
 
-In **Jauge** (gauge), move the simulated preview slider to check zones without a vehicle. The preview stays in the dialog. Only the four scale settings are saved, in volts with a comma or point and up to two decimal places. Defaults in order are 2.50 < 2.80 < 2.90 < 4.20 V. Red ends just below 2.80 V and orange just below 2.90 V. The next zone is neutral turquoise. **Par défaut** (defaults) restores the form values. **Enregistrer** (save) stores them on the phone. These visual markers are not safety alarms.
+In **Affichage et jauge → Échelle et aperçu** (gauge), move the simulated preview slider to check zones without a vehicle. The preview stays in the dialog. Only the four scale settings are saved, in volts with a comma or point and up to two decimal places. Defaults in order are 2.50 < 2.80 < 3.00 < 4.20 V. Red ends just below 2.80 V and orange just below 3.00 V. The next zone is turquoise green. **Par défaut** (defaults) restores the form values. **Enregistrer** (save) stores them on the phone. These visual markers are not safety alarms.
 
-On Android, check colours at 2.79, 2.80 and 2.90 V in the preview. Change thresholds, close and reopen the app, then check persistence and restore defaults.
+On Android, check colours at 2.79, 2.80 and 3.00 V in the preview. Change thresholds, close and reopen the app, then check persistence and restore defaults.
 
 ## Build
 
@@ -139,7 +160,9 @@ To build the app too, install Android SDK Platform 36 and Build Tools 35.0.0. Se
 
 ```sh
 ./gradlew test
-./gradlew assembleDebug
+./gradlew assembleDebug lintDebug
+# Optional Android 14 simulation using Robolectric
+./gradlew -Pandroid.useAndroidX=true -PdashboardTests :app:testDebugUnitTest --tests '*DashboardTest'
 ```
 
 The MQTT integration test runs a temporary Mosquitto on loopback if `/usr/sbin/mosquitto` exists. Otherwise it skips the test. The SFTP test uses a temporary OpenSSH server on loopback with ephemeral keys. It is skipped when running as root or when either `/usr/sbin/sshd` or `/usr/bin/ssh-keygen` is missing. Archive verification uses the Linux tools `tar` and `sha256sum`.

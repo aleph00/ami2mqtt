@@ -12,8 +12,8 @@ import java.time.Instant
 import java.time.ZoneOffset
 
 internal val sessionName = Regex("ami-([0-9]{13})-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")
-private val segmentName = Regex("[0-9]{6,}\\.(log|csv)\\.gz(\\.part)?")
-private const val SUMMARY = "bilan.json"
+internal val segmentName = Regex("[0-9]{6,}\\.(log|csv)\\.gz(\\.part)?")
+internal const val SUMMARY = "bilan.json"
 
 internal fun File.atomicText(text: String) {
     val tmp = File(parentFile, "$name.tmp")
@@ -23,7 +23,7 @@ internal fun File.atomicText(text: String) {
 
 internal fun Trip.saveSummary(root: File, filter: String) {
     val data = JSONObject().put("schema", 1).put("session", id).put("filter", filter)
-        .put("status", "closed").put("seconds", seconds).put("distance_km", distanceKm)
+        .put("closed_at", Instant.now().toString()).put("status", "closed").put("seconds", seconds).put("distance_km", distanceKm)
         .put("net_Wh", energy?.netWh).put("recovered_Wh", energy?.recoveredWh)
         .put("consumption_kWh_100km", consumption).put("start_soc_pct", startSoc)
         .put("errors", errors).put("rejected", rejected).put("gaps", energy?.gaps)
@@ -38,12 +38,12 @@ internal class TripArchive(val folder: File) {
     private val id = folder.name
     private val start = Instant.ofEpochMilli(requireNotNull(sessionName.matchEntire(id)).groupValues[1].toLong())
     val name = "${start.atOffset(ZoneOffset.UTC).toLocalDate()}-$id.tar"
-    private val files = checkNotNull(folder.listFiles()).filter {
+    val files = checkNotNull(folder.listFiles()).filter {
         segmentName.matches(it.name) && Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
     }.sortedBy { it.name }
     val empty get() = files.isEmpty()
     private val summary = File(folder, SUMMARY)
-    private val interrupted = files.any { it.name.endsWith(".part") } ||
+    val interrupted = files.any { it.name.endsWith(".part") } ||
         files.groupBy { it.name.substringBefore('.') }.any { it.value.size != 2 }
     private val metadata = if (summary.isFile && !interrupted) summary.readBytes() else
         JSONObject().put("schema", 1).put("session", id)
@@ -54,7 +54,7 @@ internal class TripArchive(val folder: File) {
         update(metadata)
         files.forEach { update("${it.name}:${it.length()}:${it.lastModified()}\n".toByteArray()) }
     }.digest().hex()
-    private val receipt = File(folder, "sftp.json")
+    val receipt = File(folder, "sftp.json")
 
     fun verified(destination: String): Boolean {
         if (!receipt.isFile) return false
@@ -72,9 +72,19 @@ internal class TripArchive(val folder: File) {
         check(!empty)
         val needed = files.sumOf { it.length() + 1200 } + metadata.size + 4096
         if (available < needed + 1024 * 1024) throw ArchiveSpace()
+        return writeTar(target.outputStream().buffered(), allowed).first
+    }
+
+    /** Reproduce the exact TAR hash and manifest without allocating a second archive on disk. */
+    fun proof(allowed: () -> Boolean) = writeTar(object : OutputStream() {
+        override fun write(b: Int) = Unit
+        override fun write(b: ByteArray, off: Int, len: Int) = Unit
+    }, allowed)
+
+    private fun writeTar(output: OutputStream, allowed: () -> Boolean): Pair<String, String> {
         val digest = sha256()
-        DigestOutputStream(target.outputStream().buffered(), digest).use { out ->
-            val manifest = StringBuilder()
+        val manifest = StringBuilder()
+        DigestOutputStream(output, digest).use { out ->
             val buffer = ByteArray(65536)
             fun entry(name: String, size: Long, input: InputStream) {
                 out.write(tarHeader(name, size, start.epochSecond))
@@ -90,7 +100,7 @@ internal class TripArchive(val folder: File) {
                 }
                 check(count == size)
                 out.write(ByteArray(((512 - size % 512) % 512).toInt()))
-                manifest.append(hash.digest().hex()).append("  ").append(name).append('\n')
+                if (name != MANIFEST) manifest.append(hash.digest().hex()).append("  ").append(name).append('\n')
             }
             files.forEach { file -> file.inputStream().use { entry(file.name, file.length(), it) } }
             entry(SUMMARY, metadata.size.toLong(), metadata.inputStream())
@@ -99,7 +109,7 @@ internal class TripArchive(val folder: File) {
             out.write(ByteArray(1024))
         }
         check(TripArchive(folder).snapshot == snapshot)
-        return digest.digest().hex()
+        return digest.digest().hex() to manifest.toString()
     }
 }
 

@@ -1,0 +1,27 @@
+<resources>
+    <string name="section_toggle">%1$s  %2$s</string>
+    <string name="scale_values">%1$s · Rouge &lt; %2$s · Orange &lt; %3$s · %4$s V</string>
+    <string name="soc_value">%1$s %%</string>
+    <string name="km_value">%1$s km</string>
+    <string name="pack_reading">"Pack   %1$s V     %2$s A"</string>
+    <string name="motion_reading">"%1$s km/h    ·    %2$s km    ·    SoC %3$s %%"</string>
+    <string name="group_number">%1$d</string>
+    <string name="selected_group">"G%1$d   %2$s V    ·    %3$s    ·    %4$d/12 à jour"</string>
+    <string name="thermal_reading">8 sondes estimées · 0x5C0\n%1$s</string>
+    <string name="probe_reading">T%1$d\n%2$s</string>
+    <string name="trip_display">%1$s\nConsommation nette · 15 min max   %2$s Wh/km</string>
+    <string name="observed_point">Vmin candidate   %1$s\nCourant pack   %2$s A · relevés asynchrones\nCodes indisponibles</string>
+    <string name="archive_reviewed">Après confirmation de l’hôte, enregistrer à nouveau.</string>
+    <string name="inventory_error">Inventaire indisponible · fichiers conservés</string>
+    <string name="local_volume">Journaux locaux · %1$s</string>
+    <plurals name="selected_volume">
+        <item quantity="one">Examiner · %1$d trajet · %2$s</item>
+        <item quantity="other">Examiner · %1$d trajets · %2$s</item>
+    </plurals>
+    <string name="trip_volume">%1$s · %2$s</string>
+    <string name="scale_rule">Deux décimales maximum. Respecter l’ordre minimum &lt; rouge &lt; orange &lt; maximum.</string>
+    <string name="scale_preview">Aperçu fictif · %1$s V</string>
+    <string name="scale_unavailable">Aperçu indisponible</string>
+    <string name="settings_unreadable">Configuration illisible · ressaisir les paramètres</string>
+    <string name="mqtt_tls">TLS · certificat valide pour cette adresse IP</string>
+</resources>

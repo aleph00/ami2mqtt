@@ -79,7 +79,7 @@ class CaptureService : Service() {
             })
             capture = session
             BluetoothCapture.session = session
-            BluetoothCapture.running = true
+            synchronized(cleanupGate) { BluetoothCapture.running = true }
             runCatching { scheduleArchive() }
             main.post(tick)
             thread(name = "ami-spp") {

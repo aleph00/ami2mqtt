@@ -6,12 +6,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.jcraft.jsch.SftpException
-import java.nio.file.Files
-import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import android.os.PersistableBundle
 import kotlin.concurrent.thread
 
 private const val ARCHIVE_JOB = 303
-private val transferLock = Any()
 
 internal fun Context.scheduleArchive() {
     val store = ArchiveStore(this)
@@ -21,6 +19,7 @@ internal fun Context.scheduleArchive() {
         return
     }
     val job = JobInfo.Builder(ARCHIVE_JOB, ComponentName(this, ArchiveJob::class.java))
+        .setExtras(PersistableBundle().apply { putString("cleanup", Storage(this@scheduleArchive).generation) })
         .setRequiredNetwork(wifi()).setPersisted(true)
         .setBackoffCriteria(60000, JobInfo.BACKOFF_POLICY_LINEAR).build()
     if (jobs.schedule(job) != JobScheduler.RESULT_SUCCESS) store.message("Planification refusée")
@@ -71,11 +70,14 @@ class ArchiveJob : JobService() {
         fun ready() = current() && !BluetoothCapture.running
         if (!ready()) return true
         val config = checkNotNull(store.config())
-        val folders = checkNotNull(filesDir.listFiles()).filter {
-            sessionName.matches(it.name) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS)
-        }.sortedBy { it.name }
-        val pending = folders.map { TripArchive(it) }.filter { !it.empty && !it.verified(config.destination) }
-        if (pending.isEmpty() && !store.prefs.getBoolean("check", false)) return false
+        val storage = Storage(this)
+        val days = storage.autoDays
+        val generation = params.extras.getString("cleanup")
+        fun automatic() = days != 0 && generation != null && generation == storage.generation && days == storage.autoDays
+        val pending = filesDir.sessionFolders().asReversed().filterNot { it.marker().exists() }
+            .map { TripArchive(it) }.filter { !it.empty && !it.verified(config.destination) }
+        if (pending.isEmpty() && !store.prefs.getBoolean("check", false) &&
+            (!automatic() || storage.inventory(storage.policy(days)).none { it.eligible })) return false
         return onHomeWifi(params, config.ssid, ::ready, store::message) { network, allowed ->
             var conflict: String? = null
             withSftp(config, phoneKey(), { network.socketFactory.createSocket() }, allowed) { remote ->
@@ -88,13 +90,17 @@ class ArchiveJob : JobService() {
                         conflict = e.file
                     }
                 }
+                if (conflict == null && automatic() && allowed()) {
+                    val rows = storage.inventory(storage.policy(days)).filter { it.eligible }
+                    if (rows.isNotEmpty()) storage.execute(remote, rows, days) { allowed() && automatic() }
+                }
             }
             if (!allowed()) return@onHomeWifi true
             store.prefs.edit().putBoolean("check", false).apply()
             store.message(when {
                 conflict != null -> "Conflit · fichier conservé sur le serveur · $conflict"
                 pending.isEmpty() -> "Dossier accessible · aucun trajet en attente"
-                else -> "${pending.size} archive(s) vérifiée(s) · fichiers locaux conservés"
+                else -> "${pending.size} archive(s) vérifiée(s)"
             })
             false
         }

@@ -1,8 +1,27 @@
-# AmiDiag 0.3.0-dev · capture et bilan des trajets hors ligne
+# AmiDiag 0.4.0 · capture et bilan des trajets hors ligne
 
 [English version](README.en.md)
 
-**Prochaine version · 28 décembre 2026** — [Feuille de route et recette](ROADMAP.md) · [Maquette portrait](AmiDiag_HMI_Stockage.html). Les deux volets, les QR SFTP et le nettoyage manuel ou automatique (« Jamais » par défaut) restent à développer. Le texte ci-dessous décrit la version antérieure à ces travaux.
+**Version de test · 28 décembre 2026** — [Recette](ROADMAP.md) · [Maquette de référence](AmiDiag_HMI_Stockage.html) · [État des vérifications](REPRISE.md). Installer par-dessus l’ancienne version avec la même signature. Le nettoyage automatique est désactivé à la migration.
+
+## Tableau de bord en portrait
+
+**Conduite** s’ouvre au démarrage. La grande jauge suit Vmin candidate (0x593). Le SoC et l’autonomie estimée restent visibles dessous. Dans **⚙ → Affichage et jauge**, choisir en complément la puissance instantanée, les températures extrêmes ou aucun complément. Le signe positif correspond à la décharge. La régénération affichée correspond à l’énergie reçue par la batterie.
+
+Dans **⚙ → Autonomie**, régler la réserve (10 % par défaut) et la capacité de référence (88,8 Ah). Le calcul utilise les Wh nets entre relevés d’odomètre sur les 15 dernières minutes disponibles dans la session. Une lacune de courant ou de distance, un recul de l’odomètre ou une déconnexion relancent la fenêtre. Diviser « Ah × 44 V × (SoC − réserve) / 100 » par la consommation en Wh/km et arrondir le résultat à l’entier inférieur, avec un minimum de zéro. À la réserve, un SoC valide suffit pour afficher 0 km. Sans distance ou consommation positive, attendre de nouveaux relevés. Les 44 V et la capacité extrapolée sont approximatifs. Le SoH candidat n’intervient pas. Aucune prédiction de coupure sous charge.
+
+**Diagnostic** présente les tensions de douze groupes. Toucher une barre pour lire sa tension et son âge. Les six paires 0x5C0 arrivent successivement. Les extrêmes et leur écart viennent d’une même 0x593 cohérente. Les huit températures de 0x5C0 sont interpolées dans la [table expérimentale](../docs/ami-5c0-temperature.csv), sans extrapolation. Les températures extrêmes de 0x594 restent distinctes. Les champs instantanés expirent après 2,5 s, les pages lentes de 0x590 après 30 s. La déconnexion invalide toutes les mesures. Les limites DCL/CCL, le SoH, les compteurs et la date de charge complète restent des [hypothèses](../docs/ami-can-bms-2026-12-27.md). Aucun code défaut n’est déduit.
+
+La roue dentée donne accès aux six rubriques depuis les deux volets. **Bluetooth et capture** règle l’appareil et le filtre de la prochaine session. Changer de volet ou ouvrir les réglages conserve la capture. Le filtre 58X exclut les mesures 59X et 5C0. L’application ne change jamais de filtre automatiquement.
+
+## Stockage du téléphone
+
+- **Manuel** — ouvrir **⚙ → Stockage du téléphone**, régler le filtre d’âge, épingler les trajets à protéger et cocher les autres individuellement ou en bloc. Examiner le volume puis confirmer. Rester sur le Wi-Fi autorisé jusqu’au résultat. Le filtre manuel reste indépendant du mode automatique.
+- **Automatique** — « Jamais » à l’installation et à la migration. Délais possibles de 7, 15, 30, 60 ou 90 jours révolus, strictement dépassés depuis la fin du trajet. L’application utilise la date de clôture ou, pour une ancienne session, celle du fichier bilan si elle est cohérente. Le volume annoncé est une estimation au prochain passage SFTP. L’activation peut déclencher une synchronisation immédiatement. « Jamais » annule les retraits automatiques en attente.
+- **Protections communes** — seuls les GZIP d’une session close sans erreur, rejet, lacune ou fichier partiel sont concernés. La capture suspend le nettoyage. Un lot MQTT en attente protège par précaution tous les trajets, car le cumul historique ne contient pas la liste exhaustive des sessions. MQTT désactivé sans envoi en attente permet le nettoyage. Sans SFTP configuré et joignable, aucun retrait.
+- **Vérifications** — la liste est provisoire. Avant retrait, AmiDiag contrôle les fichiers locaux, le manifeste et le SHA-256 du TAR final relu sur la destination enregistrée. Toute divergence empêche le retrait. Le bilan, le reçu, le manifeste, les informations MQTT, le suivi local dans cleanup.json et l’archive distante restent conservés. Une interruption peut laisser une partie des journaux sur place. Relancer avec les mêmes réglages pour vérifier à nouveau les fichiers restants. Un nettoyage ne déclenche pas la réexpédition d’un TAR incomplet.
+
+## Modules Android et JVM
 
 Ouvrir ce dossier dans Android Studio. Le module `:app` contient les vues
 Android et le transport Bluetooth Classic. Les modules JVM `:capture`
@@ -132,7 +151,7 @@ n'est nécessaire. Contrôler ensuite les valeurs dans Domoticz.
 
 ### Tampon et reprise
 
-La v0.3.0-dev regroupe les trajets hors ligne, même sur plusieurs jours.
+La v0.4.0 regroupe les trajets hors ligne, même sur plusieurs jours.
 Le bilan affiché sur le téléphone et les GZIP restent propres à chaque trajet.
 Les mesures de la v0.2.2 encore en attente sur les IDX configurés passent
 en premier avec leurs dates d’origine. Elles restent séparées du premier
@@ -195,7 +214,7 @@ droite de 4 bits. Chaque extrême du lot conserve son groupe et sa date.
 L’écart maximal en mV provient d’une même paire cohérente. Ces hypothèses
 restent sans validation constructeur. Aucun diagnostic.
 
-### Recette v0.3.0-dev à réaliser sur téléphone
+### Recette v0.4.0 à réaliser sur téléphone
 
 - Installer par-dessus la version précédente signée avec la même clé, sans désinstaller :
   `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
@@ -212,7 +231,7 @@ restent sans validation constructeur. Aucun diagnostic.
 
 ## Archivage SFTP
 
-**Désactivé par défaut.** Ouvrir **Archivage SFTP** sous le tableau de bord.
+**Désactivé par défaut.** Ouvrir **Archivage SFTP** depuis la roue dentée.
 Chaque téléphone a sa propre configuration chiffrée, son propre sous-dossier
 et sa propre tâche de transfert. MQTT peut rester désactivé. L’activation
 inclut les anciennes sessions encore présentes sur le téléphone.
@@ -221,7 +240,7 @@ inclut les anciennes sessions encore présentes sur le téléphone.
    Le compte doit pouvoir créer un sous-dossier, lire et écrire les archives,
    créer des liens physiques et retirer les fichiers temporaires. Vérifier
    la disponibilité de [hardlink@openssh.com](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL).
-2. Sur chaque téléphone, utiliser **Afficher et copier ma clé publique**.
+2. Sur chaque téléphone, utiliser **Afficher le QR et ma clé publique**.
    Ajouter la ligne publique au fichier `authorized_keys` du compte prévu.
    La clé privée RSA 3072 est générée dans
    [Android Keystore](https://developer.android.com/privacy-and-security/keystore).
@@ -255,7 +274,9 @@ concurrent. Seul le nom temporaire est ensuite retiré. La tâche vérifie
 aussi le fichier final avant d’inscrire un reçu local `sftp.json`. Un fichier
 différent reste intact et déclenche un conflit. Les reçus évitent les envois
 répétés vers la même destination. Ils ne détectent pas une suppression
-ultérieure côté serveur. **Aucune purge des journaux locaux.**
+ultérieure côté serveur. [Nettoyage local facultatif](#stockage-du-téléphone).
+
+Pour importer l’empreinte, choisir le type d’hôte puis **Scanner le QR du serveur** ou **Coller et examiner l’empreinte**. Le QR doit contenir uniquement le champ OpenSSH SHA256 complet. Comparer avec le serveur de confiance et confirmer avant d’enregistrer. Si la caméra est refusée, le collage reste disponible. Dans l’autre sens, scanner le QR public du téléphone sur PC ou utiliser **Copier la clé publique**. Les images de caméra sont traitées localement. [ZXing Core 3.5.3](app/src/main/assets/ZXing-LICENSE.txt) est fourni sous licence Apache 2.0.
 
 Le client utilise [JSch 2.28.9](https://github.com/mwiede/jsch/releases/tag/jsch-2.28.9).
 Sa [licence BSD](app/src/main/assets/JSch-LICENSE.txt) est incluse dans l’APK.
@@ -266,7 +287,7 @@ Sa [licence BSD](app/src/main/assets/JSch-LICENSE.txt) est incluse dans l’APK.
   et l’accès depuis le Wi-Fi autorisé.
 - **Clé d’hôte différente**. Vérifier l’identité du serveur et son
   empreinte depuis une source de confiance avant de modifier le réglage.
-- **Authentification SSH refusée**. Dans **Afficher et copier ma clé publique**,
+- **Authentification SSH refusée**. Dans **Afficher le QR et ma clé publique**,
   relever l’empreinte du téléphone. Sur le serveur, avec le compte SFTP
   saisi dans AmiDiag, la comparer à la sortie de
   [`ssh-keygen -lf ~/.ssh/authorized_keys`](https://man.openbsd.org/ssh-keygen).
@@ -283,24 +304,23 @@ enregistrés**. Après modification du formulaire, choisir **Enregistrer**.
 
 Hors capture, l'écran principal reste déconnecté.
 La jauge grise et « — V » signalent l'absence de mesure. Le SoC figure en
-dessous. Le minimum instantané des cellules reste inconnu. La jauge est prévue
-pour afficher la tension **candidate** 0x593 avec son libellé explicite.
+dessous. Le minimum instantané des cellules reste inconnu. La jauge affiche la tension **candidate** 0x593 avec son libellé explicite.
 
 Sur le tableau de bord et dans l’aperçu, deux pointes blanches bordées de
 sombre encadrent la mesure sur une jauge de 56 dp de haut. Les valeurs
-des seuils figurent sous la barre. Sans mesure fraîche, le curseur disparaît.
+des seuils figurent sous la barre. Une échelle déjà enregistrée est conservée à la mise à jour. Sans mesure fraîche, le curseur disparaît.
 
-Dans **Jauge**, déplacer le curseur de l'aperçu fictif pour vérifier les
+Dans **Affichage et jauge → Échelle et aperçu**, déplacer le curseur de l'aperçu fictif pour vérifier les
 zones sans véhicule. L'aperçu reste dans la boîte de dialogue. Seuls les
 quatre paramètres de l'échelle sont enregistrés, en volts avec virgule ou
 point et deux décimales au maximum. Valeurs initiales dans l'ordre :
-2,50 < 2,80 < 2,90 < 4,20 V. Le rouge s'arrête juste avant 2,80 V et
-l'orange juste avant 2,90 V. La zone suivante est neutre (turquoise).
+2,50 < 2,80 < 3,00 < 4,20 V. Le rouge s'arrête juste avant 2,80 V et
+l'orange juste avant 3,00 V. La zone suivante est verte (turquoise).
 « Par défaut » rétablit ces réglages dans le formulaire, puis « Enregistrer »
 les conserve sur le téléphone. Ces repères visuels ne constituent pas une
 alarme de sécurité.
 
-À tester sur Android : vérifier les couleurs à 2,79, 2,80 et 2,90 V dans
+À tester sur Android : vérifier les couleurs à 2,79, 2,80 et 3,00 V dans
 l'aperçu, modifier les seuils, fermer et rouvrir l'application, puis vérifier
 les valeurs conservées et la restauration des réglages par défaut.
 
@@ -322,7 +342,9 @@ et les Build Tools 35.0.0, puis définir `ANDROID_HOME` ou `sdk.dir` dans
 
 ```sh
 ./gradlew test
-./gradlew assembleDebug
+./gradlew assembleDebug lintDebug
+# Facultatif, simulation Android 14 avec Robolectric
+./gradlew -Pandroid.useAndroidX=true -PdashboardTests :app:testDebugUnitTest --tests '*DashboardTest'
 ```
 
 Le test d'intégration MQTT démarre un Mosquitto temporaire sur la boucle

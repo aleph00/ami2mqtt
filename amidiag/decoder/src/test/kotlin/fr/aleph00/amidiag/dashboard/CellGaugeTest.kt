@@ -10,8 +10,8 @@ class CellGaugeTest {
         val scale = CellScale()
         assertEquals(Zone.RED, scale.zone(279))
         assertEquals(Zone.ORANGE, scale.zone(280))
-        assertEquals(Zone.ORANGE, scale.zone(289))
-        assertEquals(Zone.NEUTRAL, scale.zone(290))
+        assertEquals(Zone.ORANGE, scale.zone(299))
+        assertEquals(Zone.NEUTRAL, scale.zone(300))
     }
 
     @Test fun customScaleAndClampedCursor() {

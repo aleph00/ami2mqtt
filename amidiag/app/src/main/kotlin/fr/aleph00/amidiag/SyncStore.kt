@@ -71,13 +71,21 @@ internal class SyncStore(context: Context) {
     fun broker() = prefs.getString("broker", null)?.let(Credentials::open)
     private fun box() = Outbox(JSONObject(prefs.getString("latest", "{}")!!))
 
+    // A v0.3 batch no longer contains a complete list of contributing sessions.
+    // Protect all journals while a configured publication may still be outstanding.
+    fun blocksCleanup(): Boolean = synchronized(lock) {
+        if (!enabled && !prefs.getBoolean("pausedPending", prefs.contains("broker"))) return false
+        val config = broker() ?: return enabled
+        box().hasPending(config.devices)
+    }
+
     fun configure(config: Broker?) = synchronized(lock) {
         val editor = prefs.edit().putBoolean("enabled", config != null)
             .putString("revision", UUID.randomUUID().toString())
         if (config != null) {
-            editor.putString("broker", Credentials.seal(config))
+            editor.putBoolean("pausedPending", false).putString("broker", Credentials.seal(config))
             prepareResend(editor, config)
-        }
+        } else editor.putBoolean("pausedPending", blocksCleanup())
         check(editor.commit())
     }
 
@@ -124,6 +132,6 @@ internal class SyncStore(context: Context) {
 
     companion object {
         const val WAIT = "En attente du Wi-Fi domestique"
-        private val lock = Any()
+        private val lock = cleanupGate
     }
 }

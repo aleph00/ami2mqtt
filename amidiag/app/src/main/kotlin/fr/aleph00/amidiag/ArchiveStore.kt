@@ -53,6 +53,6 @@ internal class ArchiveStore(context: Context) {
             edit.putString("config", storage.seal(json)).putString("status", "En attente du Wi-Fi")
                 .putBoolean("check", true)
         }
-        check(edit.commit())
+        synchronized(cleanupGate) { check(edit.commit()) }
     }
 }

@@ -32,7 +32,7 @@ class MqttSettings : WifiSettings() {
         status = label(store.status)
         val old = runCatching { store.broker() }.getOrElse {
             configReadable = false
-            status.text = "Configuration illisible · ressaisir les paramètres"
+            status.setText(R.string.settings_unreadable)
             null
         }
         label("Vérifier que la passerelle MQTT de Domoticz écoute « $TOPIC ».")
@@ -67,7 +67,7 @@ class MqttSettings : WifiSettings() {
         val ip = field("Adresse IPv4 privée", old?.ip.orEmpty())
         val port = field("Port", (old?.port ?: 1883).toString(), true)
         val tls = CheckBox(this).apply {
-            text = "TLS · certificat valide pour cette adresse IP"
+            setText(R.string.mqtt_tls)
             isChecked = old?.tls == true
             setOnCheckedChangeListener { _, checked ->
                 if (port.text.toString() in listOf("1883", "8883")) port.setText(if (checked) "8883" else "1883")
@@ -108,7 +108,7 @@ class MqttSettings : WifiSettings() {
                     when (failure) {
                         null -> finish()
                         is IllegalArgumentException -> error.text = failure.message
-                        else -> error.text = "Échec de sauvegarde ou de planification"
+                        else -> error.setText(R.string.archive_save_failed)
                     }
                 }
             }

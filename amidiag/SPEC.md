@@ -1,7 +1,7 @@
 # AmiDiag — cahier des charges pour Codex
 
 **Projet :** `aleph00/ami2mqtt` — application Android « AmiDiag »  
-**État au 22 décembre 2026** — v0.2.2 installée. La v0.3.0-dev est [à tester sur téléphone](REPRISE.md).
+**État au 28 décembre 2026** — La 0.4.0 est [à tester sur téléphone](REPRISE.md). La section 9 et la feuille de route priment sur les choix historiques du MVP.
 
 **Objectif prioritaire :** remplacer le PC pendant les trajets quotidiens de la Citroën Ami 2021, sans ajout de matériel.  
 **Date du cadrage :** 17 décembre 2026.
@@ -256,7 +256,7 @@ Les journaux locaux sont conservés.
 
 ## 9. Prochaine version
 
-Décisions du 28 décembre 2026. Cette section remplace les demandes du 26 décembre. Développement Android à réaliser.
+Décisions du 28 décembre 2026. Cette section remplace les demandes du 26 décembre. Développement Android réalisé localement, recette sur appareil à terminer.
 
 - Suivre la [feuille de route et les critères de recette](ROADMAP.md) et la [maquette portrait validée](AmiDiag_HMI_Stockage.html). Conserver la capture passive, MQTT et SFTP. Prévoir Conduite, Diagnostic et un accès discret aux réglages depuis les deux volets.
 - Importer l’empreinte SHA-256 du serveur et exporter la clé publique du téléphone par QR ou copier-coller. Vérifier l’hôte et conserver la clé privée dans Android Keystore.
