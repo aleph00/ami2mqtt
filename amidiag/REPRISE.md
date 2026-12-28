@@ -1,5 +1,7 @@
 # AmiDiag · reprise du 22 décembre 2026
 
+**Prochaine version · 28 décembre 2026** — [Feuille de route et recette](ROADMAP.md) · [Maquette portrait](AmiDiag_HMI_Stockage.html). Les deux volets, les QR SFTP et le nettoyage manuel ou automatique (« Jamais » par défaut) restent à développer. Le texte ci-dessous décrit la version antérieure à ces travaux.
+
 **Téléphone d’essai en 0.3.0-dev, code 5. Téléphone quotidien en 0.2.2.**
 Les trois évolutions de la [v0.3](SPEC.md#8-préparation-de-la-v03) sont
 implémentées. Mise à jour ADB et lancement de la version de diagnostic

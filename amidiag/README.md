@@ -2,6 +2,8 @@
 
 [English version](README.en.md)
 
+**Prochaine version · 28 décembre 2026** — [Feuille de route et recette](ROADMAP.md) · [Maquette portrait](AmiDiag_HMI_Stockage.html). Les deux volets, les QR SFTP et le nettoyage manuel ou automatique (« Jamais » par défaut) restent à développer. Le texte ci-dessous décrit la version antérieure à ces travaux.
+
 Ouvrir ce dossier dans Android Studio. Le module `:app` contient les vues
 Android et le transport Bluetooth Classic. Les modules JVM `:capture`
 (session série, protocole ELM, journal brut et CSV compressés) et `:decoder` (télémétrie

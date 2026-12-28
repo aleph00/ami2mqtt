@@ -2,6 +2,8 @@
 
 [Version française](README.md) · [English home](../README.en.md)
 
+**Planned Android changes · 28 December 2026** — [Roadmap and acceptance tests in French](ROADMAP.md) · [Portrait mockup](AmiDiag_HMI_Stockage.html). The next version will add driving and diagnostic views, SFTP key exchange by QR or clipboard and manual cleanup. Automatic cleanup will default to Never. The instructions below describe the current build.
+
 Open this directory in Android Studio. The `:app` module contains the Android views and Bluetooth Classic transport. You can test both JVM modules without Android or a vehicle. `:capture` handles serial sessions, the ELM protocol and compressed raw and CSV logs. `:decoder` handles telemetry and the gauge.
 
 ## Manual capture on an isolated bench

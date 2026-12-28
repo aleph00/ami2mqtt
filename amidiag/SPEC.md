@@ -256,15 +256,8 @@ Les journaux locaux sont conservés.
 
 ## 9. Prochaine version
 
-Demandes validées le 26 décembre 2026, à développer lors de la prochaine version.
+Décisions du 28 décembre 2026. Cette section remplace les demandes du 26 décembre. Développement Android à réaliser.
 
-- **Supprimer les trajets archivés**. Ajouter un bouton de nettoyage manuel
-  sur le téléphone. Seuls les journaux locaux dont l’archive SFTP a été
-  vérifiée par SHA-256 et qui n’ont pas changé depuis sont éligibles.
-  Conserver les trajets en attente, en échec ou en conflit, les données
-  nécessaires à MQTT et les archives du serveur. Aucune purge automatique.
-- **Simplifier l’échange des clés SFTP**. Faciliter l’import de l’empreinte
-  SHA-256 du serveur sur le téléphone et l’export de la clé publique du
-  téléphone vers le PC, sans ressaisie. Étudier les QR codes dans les deux
-  sens. Maintenir la vérification de l’hôte et garder la clé privée dans
-  Android Keystore.
+- Suivre la [feuille de route et les critères de recette](ROADMAP.md) et la [maquette portrait validée](AmiDiag_HMI_Stockage.html). Conserver la capture passive, MQTT et SFTP. Prévoir Conduite, Diagnostic et un accès discret aux réglages depuis les deux volets.
+- Importer l’empreinte SHA-256 du serveur et exporter la clé publique du téléphone par QR ou copier-coller. Vérifier l’hôte et conserver la clé privée dans Android Keystore.
+- Garder le nettoyage manuel indépendant. Le nettoyage automatique est désormais **facultatif, réglé sur Jamais** à l’installation et lors de la migration. Délais possibles de 7, 15, 30, 60 ou 90 jours. Les deux modes exigent les mêmes vérifications avant suppression locale. Conserver les archives distantes, les bilans, les reçus et toutes les données nécessaires aux transferts ou publications en attente.
