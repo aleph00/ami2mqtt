@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const script=readFileSync(new URL('./index.html',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0];
-const {loadTar,channels,raw,temp}=Function(script.split('// UI')[0]+';return {loadTar,channels,raw,temp}')();
+const {loadTar,channels,raw,temp,groupFor,ordinate}=Function(script.split('// UI')[0]+';return {loadTar,channels,raw,temp,groupFor,ordinate}')();
 let c=channels();
 raw(c,'UTC 1000000000 593 0D 01 30 B0 04 10 00 00');
 assert.equal(c.low.v[0],2.69);assert.equal(c.lo.v[0],12);assert.equal(c.high.v[0],3);
@@ -33,4 +33,14 @@ assert.equal(C.delta.v[0].toFixed(1),'180.0');assert.equal(C.hi.v[0],5);
 assert.equal(C.g1.v[0],3.75);assert.equal(C.g2.v[0],3.75);
 await assert.rejects(loadTar(new Blob([...s1,...s1])));
 await assert.rejects(loadTar(new Blob([s1[0]])));
+
+
+raw(c,'UTC 1000000000 591 32 00 08 01 00 00 00 00');
+const sel=new Set(['amp','ccl','dcl']);
+for(const id of sel)assert.equal(groupFor(c[id],sel),'Courant');
+assert.equal(groupFor(c.ccl,new Set(['ccl'])),'Limites brutes');
+assert.equal(ordinate({combined:true},c.ccl,0),-50);
+assert.equal(ordinate({combined:true},c.dcl,0),264);
+assert.equal(ordinate({combined:false},c.ccl,0),50);
+assert.equal(c.ccl.v[0],50);
 console.log('OK');

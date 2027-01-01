@@ -175,6 +175,16 @@ async function loadTar(file,progress=()=>{}){
  if(!end)throw Error('Aucune mesure exploitable');
  return {C,end,km:odo.v.at(-1)||0,segments:parts.length}
 }
+// The sign is a plotting convention only. Keep the 0x591 observations intact.
+function groupFor(c,ids){
+ return ids.has('amp') && ['dcl','ccl'].includes(c.id) ? 'Courant' : c.group
+}
+function ordinate(p,c,i){
+ return p.combined && c.id==='ccl' ? -c.v[i] : c.v[i]
+}
+function ink(p,c,j){
+ return p.combined ? {amp:'#175bad',dcl:'#c34519',ccl:'#087961'}[c.id] : colors[j]
+}
 // UI
 let trip,C,mode='t',start=0,stop=1,selected=new Set(),locked=false,focus=null,panels=[],drag=null,busy=false;
 const colors=['#067b6c','#3857b2','#c94b24','#8d4197','#985a00','#467920','#c02f69','#21799a','#574399','#756835','#8f3434','#236653','#505765','#ac5421'];
@@ -228,7 +238,7 @@ function show(pt){
    tag.lastChild.textContent=i<0?'':fmt(c.v[i],c.digits)+' '+c.unit;
    tag.title=i<0?'':'Mesure à '+clock(c.t[i],true)+' · âge '+fmt(t-c.t[i],3)+' s';
    if(i<0||!Number.isFinite(c[mode][i])||c[mode][i]<start||c[mode][i]>stop)continue;
-   g.beginPath();g.arc(p.x(c[mode][i]),p.y(c.v[i]),4,0,Math.PI*2);g.fillStyle=colors[j];g.fill();g.strokeStyle='white';g.stroke()
+   g.beginPath();g.arc(p.x(c[mode][i]),p.y(ordinate(p,c,i)),4,0,Math.PI*2);g.fillStyle=ink(p,c,j);g.fill();g.strokeStyle='white';g.stroke()
   }
  }
 }
@@ -237,7 +247,7 @@ function pick(p,px,py){
  for(const c of p.series){
   for(let i=0;i<c.v.length;i++){
    const a=c[mode][i];if(!(a>=start&&a<=stop))continue;
-   const dx=p.x(a)-px,dy=p.y(c.v[i])-py;
+   const dx=p.x(a)-px,dy=p.y(ordinate(p,c,i))-py;
    const val=dx*dx+dy*dy;
    if(val<score){score=val;best={c,i}}
   }
@@ -249,12 +259,13 @@ function draw(p){
  let low=Infinity,high=-Infinity;
  for(const c of series)for(let i=0;i<c.v.length;i++){
   const a=c[mode][i];if(!(a>=start&&a<=stop))continue;
-  low=Math.min(low,c.v[i]);high=Math.max(high,c.v[i])
+  const v=ordinate(p,c,i);low=Math.min(low,v);high=Math.max(high,v)
  }
  const g=p.base.getContext('2d');g.font='12px system-ui';g.fillStyle='#496572';g.strokeStyle='#e2eaed';
  p.x=a=>L+(R-L)*(a-start)/(stop-start);
  p.at=x=>start+Math.min(1,Math.max(0,(x-L)/(R-L)))*(stop-start);
  if(!isFinite(low)){g.fillText('Aucune mesure dans cette plage',L,80);p.y=()=>0;return}
+ if(p.combined){low=Math.min(low,0);high=Math.max(high,0)}
  const pad=(high-low)*.08||Math.max(.01,Math.abs(low)*.01);
  low-=pad;high+=pad;p.y=v=>8+(high-v)*(B-8)/(high-low);
  const digits=Math.min(4,Math.max(0,Math.ceil(Math.log10(4/(high-low)))+1));
@@ -274,18 +285,23 @@ function draw(p){
   if(v<low||v>high)continue;
   g.setLineDash([5,4]);g.strokeStyle=col;g.beginPath();g.moveTo(L,p.y(v));g.lineTo(R,p.y(v));g.stroke();g.setLineDash([])
  }
+ if(p.combined){
+  g.strokeStyle='#718695';g.beginPath();g.moveTo(L,p.y(0));g.lineTo(R,p.y(0));g.stroke()
+ }
  g.lineWidth=1.5;g.lineJoin='round';
  for(const [j,c] of series.entries()){
-  g.strokeStyle=colors[j];g.beginPath();let prev=-1;
+  const limit=p.combined && c.id!=='amp';
+  g.setLineDash(limit?[7,3]:[]);
+  g.strokeStyle=ink(p,c,j);g.beginPath();let prev=-1;
   for(let i=0;i<c.v.length;i++){
    const a=c[mode][i];if(!(a>=start&&a<=stop)){prev=-1;continue}
-   const x=p.x(a),y=p.y(c.v[i]);
+   const x=p.x(a),y=p.y(ordinate(p,c,i));
    if(prev<0||c.t[i]-prev>(['soc','amp','pack','power','net_Wh','discharged_Wh','recovered_Wh','net_Ah','discharged_Ah','recovered_Ah'].includes(c.id) ? 0.5 : 2.5)){
     g.moveTo(x-0.6,y);g.lineTo(x,y)
-   }else g.lineTo(x,y);
+   }else{if(limit)g.lineTo(x,p.y(ordinate(p,c,i-1)));g.lineTo(x,y)}
    prev=c.t[i]
   }
-  g.stroke()
+  g.stroke();g.setLineDash([])
  }
 }
 function bind(p){
@@ -317,20 +333,27 @@ function render(){
  $('plots').replaceChildren();$('tip').hidden=true;panels=[];drag=null;
  if(focus&&!selected.has(focus.c.id)){focus=null;locked=false}
  const groups={};
- for(const id of selected){const c=C[id];(groups[c.group]??=[]).push(c)}
+ for(const id of selected){const c=C[id];(groups[groupFor(c,selected)]??=[]).push(c)}
  if(!selected.size)$('plots').textContent='Cochez les mesures à tracer.';
  for(const [group,series] of Object.entries(groups)){
   const panel=document.createElement('article'),title=document.createElement('div'),area=document.createElement('div');
   title.className='row';area.style.position='relative';panel.append(title,area);$('plots').append(panel);
-  const heading=document.createElement('b');heading.textContent=group+' · '+series[0].unit;title.append(heading);
+  const combined=group==='Courant'&&series.length>1;
+  if(combined)series.sort((a,b)=>['amp','dcl','ccl'].indexOf(a.id)-['amp','dcl','ccl'].indexOf(b.id));
+  const heading=document.createElement('b');heading.textContent=combined?'Courant et limites candidates':group+' · '+series[0].unit;title.append(heading);
   const keys=series.map((c,i)=>{
-   const key=document.createElement('span'),dot=document.createElement('i');dot.style.background=colors[i];
-   key.className='key';key.append(dot,c.name,document.createElement('strong'));title.append(key);return key
+   const key=document.createElement('span'),dot=document.createElement('i');dot.style.background=ink({combined},c,i);
+   key.className='key';key.append(dot,combined&&c.id==='ccl'?'CCL (tracée en −)':c.name,document.createElement('strong'));title.append(key);return key
   });
-  const w=Math.max(150,area.clientWidth),h=182;
-  const create=()=>{const el=document.createElement('canvas'),r=Math.min(2,window.devicePixelRatio||1);el.width=w*r;el.height=h*r;el.getContext('2d').scale(r,r);area.append(el);return el};
-  const base=create(),overlay=create();overlay.style.cssText='position:absolute;inset:0';
-  const p={series,keys,base,overlay,w,h};panels.push(p);draw(p);bind(p)
+  if(combined){
+   const note=document.createElement('small');
+   note.textContent='Courant en A (+ décharge, − récupération). Pointillés 0x591 à l’échelle 1:1, DCL positive et CCL inversée. Curseur en valeurs brutes, unité des limites à confirmer.';
+   panel.append(note)
+  }
+  const w=Math.max(150,area.clientWidth),h=combined?248:182;
+  const create=()=>{const el=document.createElement('canvas'),r=Math.min(2,window.devicePixelRatio||1);el.width=w*r;el.height=h*r;el.style.height=h+'px';el.getContext('2d').scale(r,r);area.append(el);return el};
+  const base=create(),overlay=create();overlay.style.position='absolute';overlay.style.inset='0';
+  const p={combined,series,keys,base,overlay,w,h};panels.push(p);draw(p);bind(p)
  }
  show(focus)
 }

@@ -12,6 +12,8 @@
 4. Survoler un point et cliquer pour figer la lecture. Cliquer ailleurs pour déplacer le curseur. Échap le libère. Faire glisser horizontalement sur une courbe pour zoomer sur tous les graphiques. **Vue entière** rétablit la plage initiale.
 5. Pour étudier un creux, choisir **Limites**, puis **Vmin la plus basse**. Passer de Temps à Distance conserve le point figé si son kilométrage est connu. Ce raccourci cherche sur le trajet entier.
 
+**Limites** superpose le courant (bleu) et les limites candidates en pointillés sur le même axe. DCL positive (orange), CCL inversée (vert) pour la comparer à la récupération. Le curseur conserve les valeurs brutes de 0x591. L’échelle 1:1 est une hypothèse visuelle, les unités restent à confirmer. Décochez Courant pour retrouver les deux limites brutes positives. Vmin reste sur son graphique synchronisé.
+
 ## Interprétation et limites
 
 - Le temps est relatif au début de la capture. L’axe Distance soustrait le premier odomètre 0x581 et conserve les paliers de 100 m. Une position sans relevé depuis plus de 2,5 s est omise sur cet axe. À l’arrêt, revenir au temps pour séparer les points superposés.
