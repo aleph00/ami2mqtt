@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>AmiAnalyzer · Courbes de trajet</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f5;color:#17364a;font:15px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,.row,.tools,.tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{background:#102f40;color:white;padding:16px 3vw}header b{font-size:22px;letter-spacing:-1px}header b span{color:#65dfc1}
+header small{color:#bbced6}button,.open{font:inherit;font-weight:600;cursor:pointer;background:white;color:#1b465b;border:1px solid #cedde3;border-radius:8px;padding:8px 12px}
+button:disabled{opacity:.45;cursor:default}button:hover:not(:disabled){background:#e4f6f1}.open{margin-left:auto;background:#71e6c6;border:none;color:#113e40}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}.open:focus-within{outline:3px solid white}
+main{width:min(96%,1700px);margin:18px auto}#status{overflow-wrap:anywhere;margin:12px 0;font-size:14px}
+#drop{margin:8vh auto;text-align:center;padding:64px 14px;max-width:780px;border:2px dashed #9cbac7;border-radius:18px;background:white}
+h1{font-size:clamp(23px,3vw,34px);letter-spacing:-1px}p,small{color:#506d7a;line-height:1.55}#drop .open{display:inline-block;margin:16px}
+.tools{margin-bottom:14px}.tabs{gap:0;background:#dae6ea;border-radius:10px;padding:3px}
+.tabs button{background:none;border:none}.tabs button.active{background:#153d50;color:white}.tools small{margin-left:auto}
+.layout{display:grid;grid-template-columns:270px minmax(0,1fr);align-items:start;gap:16px}
+aside,article,.strip{border:1px solid #d9e4e9;border-radius:12px;background:white;padding:14px}
+aside{position:sticky;top:8px;max-height:96vh;overflow:auto}aside button{font-size:13px;padding:6px 9px}
+details{border-top:1px solid #e1eaee;margin-top:12px;padding-top:10px}summary{cursor:pointer;font-weight:650;margin-bottom:6px}
+aside label{display:flex;align-items:center;gap:6px;font-size:14px;padding:4px 0;cursor:pointer}
+input[type=checkbox]{width:17px;height:17px;accent-color:#137b76;margin:0}aside label:hover{background:#edf7f8}
+.strip{position:sticky;top:0;z-index:2;background:#163e52;color:white;margin-bottom:10px;justify-content:space-between}
+#plots{display:grid;gap:10px}article{padding:10px 12px}canvas{width:100%;height:182px;display:block;cursor:crosshair;touch-action:none}
+.key{font-size:13px;font-weight:600;padding:3px 6px;border-radius:4px;background:#f2f6f7}.key i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+.key strong{display:inline-block;margin-left:7px;min-width:8ch}.key.chosen{outline:2px solid #2e7a93}
+#tip{position:fixed;z-index:4;pointer-events:none;background:#102f40;color:white;padding:9px 12px;border-radius:7px;font-size:13px;white-space:pre-line}
+[hidden]{display:none!important}.warning{color:#a03928}
+@media(max-width:820px){.layout{grid-template-columns:1fr}aside{position:static;max-height:245px}header small{display:none}.tools small{margin:0}}
+</style>
+<header><b>Ami<span>Analyzer</span></b><small>ami2mqtt &nbsp; / &nbsp; Analyse de trajet · prototype</small>
+<label class="open">Ouvrir un .tar<input type="file" id="file" accept=".tar"></label></header>
+<main>
+<div id="status" role="status"></div>
+<div id="drop"><svg width="200" height="62" viewBox="0 0 200 62" fill="none" stroke-width="3"><path stroke="#19887b" d="M1 22 L25 24 48 10 69 14 92 50 112 26 132 34 162 12 199 17"/><path stroke="#4074bb" d="M1 48 L25 46 48 54 69 50 92 12 112 34 132 29 162 45 199 41"/><path stroke="#183d51" stroke-dasharray="3 4" stroke-width="1" d="M92 0V62"/></svg>
+<h1>Explorez un trajet AmiDiag</h1><p>Déposez ici l’archive .tar telle quelle.<br>Les mesures sont lues localement dans votre navigateur.</p>
+<label for="file" class="open">Choisir une archive</label><p>Temps ou kilomètres · Courbes synchronisées · Lecture point par point</p></div>
+<section id="app" hidden>
+<div class="tools"><div class="tabs"><button class="active" id="time">Temps</button><button id="km">Distance</button></div>
+<button id="minimum">↓ Vmin la plus basse</button><button id="whole">Vue entière</button><button id="release">Libérer le curseur</button>
+<small>Clic pour figer · Glisser pour zoomer · Échap pour libérer</small></div>
+<div class="layout"><aside><div class="row"><b>Mesures</b><button id="clear">Effacer la sélection</button></div>
+<div id="presets" class="row" style="margin-top:10px"></div><div id="checks"></div></aside>
+<div><div class="strip row"><b id="readout">Survolez une courbe</b><span id="point"></span></div>
+<div id="plots"></div>
+<p><small>Courant positif en décharge. Les autres voies affichent le dernier échantillon reçu à l’instant du curseur, pendant 2,5 s au maximum. Le survol d’une valeur figée indique son âge. Les km suivent les paliers de 100 m du compteur. Pour distinguer des points superposés, passez en temps. Les groupes, sondes et limites restent expérimentaux.</small></p></div></div></section>
+</main><div id="tip" hidden></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const fmt=(x,n=2)=>x.toFixed(n).replace('.',',');
+function clock(t,precise=false){
+ const ms=Math.round(t*1000),pad=n=>String(n).padStart(2,'0');
+ return pad(Math.floor(ms/60000))+':'+pad(Math.floor(ms/1000)%60)+(precise?','+String(ms%1000).padStart(3,'0'):'')
+}
+const thresholds=[5997.5,5907.5,5821.5,5733.5,5643.5,5555.5,5466.5,5377.5,5284.5,5199.5,5102.5,5008.5,4915.5,4820.5,4724.5,4637.5,4543.5,4453.5,4352.5,4264.5,4175.5,4075.5,3976.5,3900.5,3794];
+function temp(v){
+ for(let i=1;i<thresholds.length;i++)
+  if(v>=thresholds[i]&&v<=thresholds[i-1])return 3+i+(thresholds[i-1]-v)/(thresholds[i-1]-thresholds[i]);
+ return NaN
+}
+function channels(){
+ const all={};
+ function define(cat,group,unit,digits,labels){
+  for(const [id,name] of Object.entries(labels))all[id]={id,name,cat,group,unit,digits,t:[],v:[],km:[]}
+ }
+ define('Batterie','Cellules','V',3,{low:'Vmin',high:'Vmax'});
+ define('Batterie','Dispersion','mV',1,{delta:'ΔV'});
+ define('Batterie','Groupes extrêmes','n°',0,{lo:'Groupe min',hi:'Groupe max'});
+ define('Batterie','Pack','V',2,{pack:'Tension pack'});
+ define('Batterie','Courant','A',1,{amp:'Courant'});
+ define('Batterie','Puissance','kW',2,{power:'Puissance'});
+ define('Batterie','Charge','%',0,{soc:'SoC'});
+ define('Batterie','Limites brutes','brut',0,{dcl:'DCL',ccl:'CCL'});
+ define('Trajet','Vitesse','km/h',0,{speed:'Vitesse'});
+ define('Trajet','Distance','km',1,{dist:'Distance'});
+ define('Trajet','Énergie','Wh',1,{net_Wh:'Nette',recovered_Wh:'Récupérée',discharged_Wh:'Soutirée'});
+ define('Trajet','Charge cumulée','Ah',2,{net_Ah:'Ah nets',recovered_Ah:'Ah récupérés',discharged_Ah:'Ah soutirés'});
+ define('Températures','Thermique','°C',1,{cold:'Tmin 594',hot:'Tmax 594'});
+ for(let i=1;i<=12;i++)define('12 groupes','Cellules','V',3,{['g'+i]:'G'+i});
+ for(let i=1;i<=8;i++)define('Températures','Thermique','°C',1,{['s'+i]:'Sonde '+i});
+ return all
+}
+function add(c,t,v){
+ if(!c||!Number.isFinite(t)||t<0||!Number.isFinite(v))return;
+ if(c.t.length&&t<c.t.at(-1))throw Error('Horodatages non ordonnés');
+ c.t.push(t);c.v.push(v)
+}
+function raw(C,line){
+ const r=line.trim().split(/\s+/);
+ if(r.length!==11||!['580','581','591','593','594','5C0'].includes(r[2])||!r.slice(3).every(x=>/^[\da-f]{2}$/i.test(x)))return;
+ const b=r.slice(3).map(x=>parseInt(x,16)),w=i=>b[i]+256*b[i+1],t=Number(r[1])/1e9;
+ const a=(key,v)=>add(C[key],t,v);
+ switch(r[2]){
+ case '580':{
+  if(b[5]>100)return;
+  const i=-(w(0)<<16>>16)/10,u=w(2)/100;
+  a('pack',u);a('soc',b[5]);a('amp',i);a('power',u*i/1000);break}
+ case '581': a('speed',b[7]);a('dist',(w(4)+65536*b[6])/10);break;
+ case '591': a('dcl',w(2));a('ccl',b[0]);break;
+ case '593':{
+  const lo=w(0)/100,hi=w(3)/400,g=b[2]>>2,h=b[5]>>4;
+  if(lo>0&&lo<6)a('low',lo);
+  if(g>=1&&g<=12&&h>=1&&h<=12&&lo>0&&hi>=lo&&hi<6){
+   a('high',hi);a('delta',(hi-lo)*1000);a('lo',g);a('hi',h)
+  }break}
+ case '594':if(b[0]<=b[3]&&b[3]<128){a('cold',b[0]);a('hot',b[3])}break;
+ case '5C0':{
+  const bank=(b[3]>>6)-1,m=b[7]>>3,x=w(2)&16383,y=w(4)>>3;
+  if(bank!==0&&bank!==1)break;
+  if([0,2,3].includes(m)){
+   const n=bank*6+({0:1,2:3,3:5})[m];a('g'+n,(8192+y)*5/16384);a('g'+(n+1),x*5/16384)
+  }
+  const j=4*bank;
+  if(m===9)a('s'+(j+1),temp(x));
+  if(m===10){a('s'+(j+2),temp(y));a('s'+(j+3),temp(x))}
+  if(m===11)a('s'+(j+4),temp(y));break}
+ }
+}
+function csv(C,lines){
+ const h=lines[0].trim().split(','),idx=h.indexOf('elapsed_s');
+ const fields=h.map((key,i)=>[C[key],i]).filter(([c])=>c);
+ for(const line of lines.slice(1)){
+  const r=line.trim().split(',');
+  if(!r[idx])continue;
+  for(const [c,i] of fields)if(r[i])add(c,+r[idx],+r[i])
+ }
+}
+async function loadTar(file,progress=()=>{}){
+ if(typeof DecompressionStream==='undefined')throw Error('Un navigateur récent avec décompression GZIP est requis.');
+ if(file.size>256*1024**2)throw Error('Limite de la maquette · 256 Mio par archive');
+ const bytes=new Uint8Array(await file.arrayBuffer()),decode=b=>new TextDecoder().decode(b).split('\0')[0];
+ const parts=[],C=channels();let total=0;
+ for(let pos=0;pos+512<=bytes.length;){
+  const h=bytes.subarray(pos,pos+512);if(h.every(v=>!v))break;
+  const path=decode(h.subarray(0,100)),name=path.split('/').pop();
+  const size=parseInt(decode(h.subarray(124,136)).trim(),8);
+  const sum=h.reduce((s,x,i)=>s+(i>=148&&i<156?32:x),0);
+  if(sum!==parseInt(decode(h.subarray(148,156)),8)||!Number.isSafeInteger(size)||size<0||pos+512+size>bytes.length)throw Error('Archive TAR incorrecte ou tronquée');
+  pos+=512;
+  if([0,48].includes(h[156])&&/^\d+\.(log|csv)\.gz$/.test(name))parts.push({name,data:bytes.subarray(pos,pos+size)});
+  pos+=Math.ceil(size/512)*512
+ }
+ if(!parts.length)throw Error('Aucun segment AmiDiag dans le TAR');
+ parts.sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true}));
+ for(const [i,p] of parts.entries()){
+  if(i && p.name===parts[i-1].name)throw Error('Plusieurs trajets ou segments en double');
+  progress(i+1,parts.length);
+  const stream=new Blob([p.data]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const reader=stream.getReader(),dec=new TextDecoder();let str='';
+  for(;;){
+   const {done,value}=await reader.read();if(done)break;
+   total+=value.length;if(total>384*1024**2||str.length>12*1024**2){await reader.cancel();throw Error('Archive décompressée trop volumineuse')}
+   str+=dec.decode(value,{stream:true})
+  }
+  const lines=(str+dec.decode()).split('\n');
+  if(p.name.endsWith('log.gz')){for(const l of lines)raw(C,l)}else csv(C,lines)
+ }
+ const odo=C.dist,base=odo.v[0];
+ let end=0;
+ for(let i=0;i<odo.v.length;i++){
+  odo.v[i]=Math.round(10*(odo.v[i]-base))/10;
+  if(i&&odo.v[i]<odo.v[i-1])throw Error('Recul de l’odomètre dans le trajet')
+ }
+ for(const c of Object.values(C)){
+  if(!c.t.length){delete C[c.id];continue}
+  end=Math.max(end,c.t.at(-1));
+  let j=-1;
+  for(const t of c.t){
+   while(j+1<odo.t.length&&odo.t[j+1]<=t)j++;
+   c.km.push(j>=0&&t-odo.t[j]<=2.5?odo.v[j]:NaN)
+  }
+ }
+ if(!end)throw Error('Aucune mesure exploitable');
+ return {C,end,km:odo.v.at(-1)||0,segments:parts.length}
+}
+// UI
+let trip,C,mode='t',start=0,stop=1,selected=new Set(),locked=false,focus=null,panels=[],drag=null,busy=false;
+const colors=['#067b6c','#3857b2','#c94b24','#8d4197','#985a00','#467920','#c02f69','#21799a','#574399','#756835','#8f3434','#236653','#505765','#ac5421'];
+const presets={'Traction':['low','amp','soc'],'Écarts':['low','high','delta','lo'],'Limites':['low','amp','dcl','ccl'],'Groupes':Array.from({length:12},(_,i)=>'g'+(i+1)),'Sondes':Array.from({length:8},(_,i)=>'s'+(i+1))};
+function choose(ids){
+ selected=new Set(ids.filter(id=>C[id]));
+ document.querySelectorAll('#checks input').forEach(e=>e.checked=selected.has(e.value));render()
+}
+function menu(){
+ $('checks').replaceChildren();$('presets').replaceChildren();
+ const cats={};
+ for(const c of Object.values(C)){
+  if(!cats[c.cat]){
+   const d=document.createElement('details'),s=document.createElement('summary');
+   s.textContent=c.cat;d.open=c.cat==='Batterie';d.append(s);$('checks').append(d);cats[c.cat]=d
+  }
+  const label=document.createElement('label'),box=document.createElement('input');
+  box.type='checkbox';box.value=c.id;
+  box.onchange=()=>{if(box.checked)selected.add(c.id);else selected.delete(c.id);render()};
+  label.append(box,c.name+' · '+c.unit);cats[c.cat].append(label)
+ }
+ for(const [name,ids] of Object.entries(presets)){
+  if(!ids.some(id=>C[id]))continue;
+  const btn=document.createElement('button');btn.textContent=name;btn.onclick=()=>choose(ids);$('presets').append(btn)
+ }
+}
+function last(ts,t){
+ let a=0,b=ts.length;
+ while(a<b){const m=(a+b)>>1;if(ts[m]<=t)a=m+1;else b=m}
+ return a-1
+}
+function sample(c,t){
+ if(!c)return -1;const i=last(c.t,t);
+ return i>=0&&t-c.t[i]<=2.5?i:-1
+}
+function show(pt){
+ focus=pt;
+ const t=pt?.c.t[pt.i],k=pt?.c.km[pt.i];
+ $('readout').textContent=pt?(locked?'● Figé  ·  ':'')+clock(t,true)+'   /   '+(Number.isFinite(k)?fmt(k,1)+' km':'— km'):'Survolez une courbe';
+ $('point').textContent=pt?pt.c.name+'   '+fmt(pt.c.v[pt.i],pt.c.digits)+' '+pt.c.unit:'';
+ $('release').disabled=!locked;
+ for(const p of panels){
+  const g=p.overlay.getContext('2d');g.clearRect(0,0,p.w,p.h);
+  if(pt){
+   const x=p.x(mode==='t'?t:k);
+   g.beginPath();g.strokeStyle='#28465e';g.moveTo(x,7);g.lineTo(x,p.h-25);g.stroke()
+  }
+  for(const [j,c] of p.series.entries()){
+   const i=pt?(c===pt.c?pt.i:sample(c,t)):-1,tag=p.keys[j];
+   tag.classList.toggle('chosen',c===pt?.c);
+   tag.lastChild.textContent=i<0?'':fmt(c.v[i],c.digits)+' '+c.unit;
+   tag.title=i<0?'':'Mesure à '+clock(c.t[i],true)+' · âge '+fmt(t-c.t[i],3)+' s';
+   if(i<0||!Number.isFinite(c[mode][i])||c[mode][i]<start||c[mode][i]>stop)continue;
+   g.beginPath();g.arc(p.x(c[mode][i]),p.y(c.v[i]),4,0,Math.PI*2);g.fillStyle=colors[j];g.fill();g.strokeStyle='white';g.stroke()
+  }
+ }
+}
+function pick(p,px,py){
+ let best,score=Infinity;
+ for(const c of p.series){
+  for(let i=0;i<c.v.length;i++){
+   const a=c[mode][i];if(!(a>=start&&a<=stop))continue;
+   const dx=p.x(a)-px,dy=p.y(c.v[i])-py;
+   const val=dx*dx+dy*dy;
+   if(val<score){score=val;best={c,i}}
+  }
+ }
+ return best
+}
+function draw(p){
+ const {w,h,series}=p,L=62,R=w-16,B=h-26;
+ let low=Infinity,high=-Infinity;
+ for(const c of series)for(let i=0;i<c.v.length;i++){
+  const a=c[mode][i];if(!(a>=start&&a<=stop))continue;
+  low=Math.min(low,c.v[i]);high=Math.max(high,c.v[i])
+ }
+ const g=p.base.getContext('2d');g.font='12px system-ui';g.fillStyle='#496572';g.strokeStyle='#e2eaed';
+ p.x=a=>L+(R-L)*(a-start)/(stop-start);
+ p.at=x=>start+Math.min(1,Math.max(0,(x-L)/(R-L)))*(stop-start);
+ if(!isFinite(low)){g.fillText('Aucune mesure dans cette plage',L,80);p.y=()=>0;return}
+ const pad=(high-low)*.08||Math.max(.01,Math.abs(low)*.01);
+ low-=pad;high+=pad;p.y=v=>8+(high-v)*(B-8)/(high-low);
+ const digits=Math.min(4,Math.max(0,Math.ceil(Math.log10(4/(high-low)))+1));
+ g.textAlign='right';
+ for(let i=0;i<=4;i++){
+  const v=low+(high-low)*i/4,y=p.y(v);g.fillText(fmt(v,digits),L-7,y+4);
+  g.beginPath();g.moveTo(L,y);g.lineTo(R,y);g.stroke()
+ }
+ const n=Math.max(2,Math.floor((R-L)/103));
+ for(let j=0;j<=n;j++){
+  const a=start+(stop-start)*j/n,x=p.x(a);
+  g.textAlign=j===n?'right':j?'center':'left';
+  g.fillText(mode==='km'?fmt(a,2)+' km':clock(a,stop-start<20),x,h-5);
+  g.beginPath();g.moveTo(x,8);g.lineTo(x,B);g.stroke()
+ }
+ if(series.some(c=>c.id==='low'))for(const [v,col] of [[2.8,'#ce4141'],[3,'#da8217']]){
+  if(v<low||v>high)continue;
+  g.setLineDash([5,4]);g.strokeStyle=col;g.beginPath();g.moveTo(L,p.y(v));g.lineTo(R,p.y(v));g.stroke();g.setLineDash([])
+ }
+ g.lineWidth=1.5;g.lineJoin='round';
+ for(const [j,c] of series.entries()){
+  g.strokeStyle=colors[j];g.beginPath();let prev=-1;
+  for(let i=0;i<c.v.length;i++){
+   const a=c[mode][i];if(!(a>=start&&a<=stop)){prev=-1;continue}
+   const x=p.x(a),y=p.y(c.v[i]);
+   if(prev<0||c.t[i]-prev>(['soc','amp','pack','power','net_Wh','discharged_Wh','recovered_Wh','net_Ah','discharged_Ah','recovered_Ah'].includes(c.id) ? 0.5 : 2.5)){
+    g.moveTo(x-0.6,y);g.lineTo(x,y)
+   }else g.lineTo(x,y);
+   prev=c.t[i]
+  }
+  g.stroke()
+ }
+}
+function bind(p){
+ const e=p.overlay;
+ e.onpointerdown=ev=>{if(ev.button!==0)return;drag={p,x:ev.offsetX};e.setPointerCapture(ev.pointerId);$('tip').hidden=true};
+ e.onpointermove=ev=>{
+  if(drag?.p===p){
+   show(focus);const g=e.getContext('2d');g.fillStyle='#2974aa2b';g.fillRect(drag.x,6,ev.offsetX-drag.x,p.h-29);return
+  }
+  if(locked||drag)return;
+  const pt=pick(p,ev.offsetX,ev.offsetY);show(pt);
+  const el=$('tip');el.hidden=!pt;
+  if(pt){el.textContent=$('point').textContent+'\n'+$('readout').textContent;el.style.left=Math.max(0,Math.min(innerWidth-el.offsetWidth-6,ev.clientX+14))+'px';el.style.top=Math.max(0,Math.min(innerHeight-el.offsetHeight-6,ev.clientY+12))+'px'}
+ };
+ e.onpointerleave=()=>{$('tip').hidden=true};
+ e.onpointercancel=()=>{drag=null;show(focus)};
+ e.onpointerup=ev=>{
+  if(drag?.p!==p)return;
+  const x=drag.x,y=ev.offsetX;drag=null;
+  const a=p.at(Math.min(x,y)),b=p.at(Math.max(x,y));
+  if(Math.abs(x-y)>6&&b-a>=0.09999){
+   start=a;stop=b;locked=false;focus=null;render()
+  }else{
+   const pt=pick(p,y,ev.offsetY);locked=!!pt;show(pt)
+  }
+ }
+}
+function render(){
+ $('plots').replaceChildren();$('tip').hidden=true;panels=[];drag=null;
+ if(focus&&!selected.has(focus.c.id)){focus=null;locked=false}
+ const groups={};
+ for(const id of selected){const c=C[id];(groups[c.group]??=[]).push(c)}
+ if(!selected.size)$('plots').textContent='Cochez les mesures à tracer.';
+ for(const [group,series] of Object.entries(groups)){
+  const panel=document.createElement('article'),title=document.createElement('div'),area=document.createElement('div');
+  title.className='row';area.style.position='relative';panel.append(title,area);$('plots').append(panel);
+  const heading=document.createElement('b');heading.textContent=group+' · '+series[0].unit;title.append(heading);
+  const keys=series.map((c,i)=>{
+   const key=document.createElement('span'),dot=document.createElement('i');dot.style.background=colors[i];
+   key.className='key';key.append(dot,c.name,document.createElement('strong'));title.append(key);return key
+  });
+  const w=Math.max(150,area.clientWidth),h=182;
+  const create=()=>{const el=document.createElement('canvas'),r=Math.min(2,window.devicePixelRatio||1);el.width=w*r;el.height=h*r;el.getContext('2d').scale(r,r);area.append(el);return el};
+  const base=create(),overlay=create();overlay.style.cssText='position:absolute;inset:0';
+  const p={series,keys,base,overlay,w,h};panels.push(p);draw(p);bind(p)
+ }
+ show(focus)
+}
+function axis(which){
+ mode=which;start=0;stop=mode==='t'?trip.end:trip.km;
+ if(!locked||!Number.isFinite(focus?.c[mode][focus.i])){locked=false;focus=null}
+ $('time').classList.toggle('active',mode==='t');$('km').classList.toggle('active',mode==='km');render()
+}
+$('time').onclick=()=>axis('t');$('km').onclick=()=>axis('km');$('whole').onclick=()=>axis(mode);
+$('clear').onclick=()=>choose([]);$('release').onclick=()=>{locked=false;show(null)};
+$('minimum').onclick=()=>{
+ const c=C.low,i=c.v.reduce((a,v,b)=>v<c.v[a]?b:a,0);
+ selected.add('low');$('checks').querySelector('[value=low]').checked=true;
+ focus={c,i};locked=true;axis(mode==='km'&&isFinite(c.km[i])?'km':'t')
+};
+window.addEventListener('keydown',e=>{if(e.key==='Escape')$('release').click()});
+window.addEventListener('resize',()=>{if(trip)render()});
+async function openFile(f){
+ if(!f||busy)return;
+ busy=true;$('file').disabled=true;$('status').className='';$('app').hidden=true;$('tip').hidden=true;
+ try{
+  trip=await loadTar(f,(n,count)=>$('status').textContent='Lecture des segments · '+n+' / '+count);
+  C=trip.C;locked=false;focus=null;$('app').hidden=false;$('drop').hidden=true;
+  $('km').disabled=!trip.km;$('minimum').disabled=!C.low;
+  $('status').textContent=f.name+'   ·   '+clock(trip.end)+'   ·   '+(trip.km?fmt(trip.km,1)+' km':'Distance indisponible ou nulle')+'   ·   '+Object.keys(C).length+' mesures disponibles';
+  menu();selected=new Set();axis('t');choose(['low','amp','soc'].some(id=>C[id])?presets.Traction:[Object.keys(C)[0]])
+ }catch(err){
+  trip=null;$('drop').hidden=false;$('app').hidden=true;$('status').className='warning';$('status').textContent='Lecture impossible · '+err.message
+ }finally{busy=false;$('file').disabled=false;$('file').value=''}
+}
+$('file').onchange=e=>openFile(e.target.files[0]);
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('drop',e=>{e.preventDefault();openFile(e.dataTransfer.files[0])});
+</script></html>

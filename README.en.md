@@ -4,6 +4,8 @@
 
 This repository brings together [AmiDiag for Android](amidiag/README.en.md), a [PC logger](tools/ami-can-logger-v3.py) and a proposed standalone ESP32 module for the Citroën Ami.
 
+[AmiAnalyzer](amianalyzer/README.en.md) is a browser-based prototype for exploring local AmiDiag TAR archives with synchronized time and distance plots.
+
 **Looking for battery data?** Start with the [December 2026 CAN decoding notes](docs/ami-can-batterie.en.md). They include example frames, a Python decoder for the twelve candidate cell-group voltages and cross-checks from four recordings of a 2021 Ami. Some findings have yet to make it into the app.
 
 **[27 December update · Eight temperature channels, current limits, full-charge dates and candidate SOH](docs/ami-can-bms-2026-12-27.en.md)**
